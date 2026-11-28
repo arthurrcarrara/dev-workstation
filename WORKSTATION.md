@@ -31,7 +31,8 @@ cards/_TEMPLATE/   spec (type, recipes, keeps), plan (phases), tasks, claims, do
 flows/<flow>/      UX recipes (NN-slug.recipe.md) + generated FLOW.md; template in flows/_TEMPLATE/
 scripts/
   install.mjs      integrate the workstation into a project
-  new-card.mjs     scaffold a card from the template
+  start-card.mjs   new card on its own branch + worktree (the normal way to start a card)
+  new-card.mjs     scaffold a card from the template (used by start-card)
   set-role.mjs     set the active role
   check-card.mjs   definition of ready (--intake: spec only) / done for a card
   card-log.mjs     record a pipeline event in cards/<ID>/log.jsonl
@@ -45,6 +46,7 @@ scripts/
   reset-guard.mjs  clear loop-guard counters
   test-hooks.mjs        62 boundary, shell, role, recipe and loop checks
   test-integration.mjs  50 install / card / sensor / metrics / recipe checks
+  test-git.mjs          49 git scope checks on real repositories and worktrees
 ```
 
 Requires Node 18+. No dependencies.
@@ -86,7 +88,8 @@ A card's agent can't write code until `cards/<ID>/spec.md` declares a valid `typ
 ## Running a card: /work-card
 
 ```bash
-node scripts/new-card.mjs CARD-12 --type modernize --title "Cart total rewrite"
+node scripts/start-card.mjs CARD-12 --type modernize --title "Cart total rewrite"
+cd ../<repo>.worktrees/CARD-12 && claude
 ```
 Then in Claude Code: `/work-card CARD-12`. Run the session on your strongest model; the orchestrator plans and verifies, and subagents do the rest.
 
@@ -183,6 +186,31 @@ Edit `.workstation/policy.json` (humans only), then `node scripts/gen-index.mjs`
 ## The loop guard
 
 It blocks the next tool call when one session runs the same command more than 5 times, edits the same file more than 8 times, or exceeds 400 tool calls. The agent is told to record what it tried in a `DEC-` file and ask you. After you've looked: `node scripts/reset-guard.mjs`. Tune the limits in `policy.json`.
+
+## Git scope
+
+Agents change files and history only on **work branches**. Protected branches are only changed by humans through reviewed PRs. All of this is configured in `policy.json` → `git`:
+
+| | Default |
+|---|---|
+| Protected (never written, committed, merged into or pushed by agents) | `main`, `master`, `develop`, `release/*`, `hotfix/*` |
+| Work branches (agents may write) | `feature/*`, `fix/*`, `chore/*`, `card/*` |
+| A card's branch | `card/{id}`: a card agent writes, commits and pushes only there |
+| Card worktree | `../{repo}.worktrees/{id}` |
+
+Any other branch, or a detached HEAD, is read-only for agents.
+
+**Card worktrees.** `start-card.mjs` creates the branch and its worktree, then scaffolds the card and sets the role *inside that worktree*. The role file is per worktree, so several cards can run in parallel, each in its own terminal, without sharing state. Writes are judged by the worktree they land in: its role, claims and branch.
+
+**Git commands agents can't run:**
+- pushes: to a protected branch (`git push origin main`, `HEAD:main`, or a bare `git push` from main); force pushes (`--force`, `--force-with-lease`, `+ref`); deleting remote branches; `--all`, `--mirror`, `--prune`
+- commit, merge, rebase, pull, reset, cherry-pick, restore and `stash pop` while on a non-work branch
+- skipping hooks: `--no-verify`, `-n`, `-c core.hooksPath=...`
+- changing git config (reading is fine)
+- `clean`, `filter-branch`, `update-ref`, `reflog`, `gc`, `prune`
+- deleting or renaming a protected branch; `worktree remove --force`
+
+**Scope:** writes into another repository are blocked; scratch files outside any repository (e.g. `/tmp`) are fine.
 
 ## Shell writes and roles
 

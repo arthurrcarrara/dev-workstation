@@ -13,3 +13,4 @@ jobs:
       - run: node scripts/test-integration.mjs
       - run: node scripts/check-recipes.mjs
       - run: node scripts/gen-flows.mjs --check
+      - run: git config --global user.email ci@example.com && git config --global user.name ci && node scripts/test-git.mjs

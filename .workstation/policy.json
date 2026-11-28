@@ -9,6 +9,13 @@
       "edit": []
     },
     {
+      "path": ".git/**",
+      "kind": "harness",
+      "description": "Git internals (hooks, config, refs). Never written by agents.",
+      "create": [],
+      "edit": []
+    },
+    {
       "path": ".claude/hooks/**",
       "kind": "harness",
       "description": "Hook scripts. Agents cannot weaken their own harness.",
@@ -211,5 +218,25 @@
     "sameFileEditMax": 8,
     "toolCallsMax": 400,
     "message": "Loop guard: you are repeating yourself. Stop retrying. Write what you tried and what failed to knowledge/decisions/open/DEC-<next>.md, then ask the human how to proceed."
+  },
+  "git": {
+    "$comment": "Git scope. Agents write only on work branches (or card worktrees), never on protected branches or a detached HEAD. A card agent writes only on its own card branch. Patterns are globs.",
+    "enabled": true,
+    "protectedBranches": [
+      "main",
+      "master",
+      "develop",
+      "release/*",
+      "hotfix/*"
+    ],
+    "workBranches": [
+      "feature/*",
+      "fix/*",
+      "chore/*",
+      "card/*"
+    ],
+    "cardBranch": "card/{id}",
+    "baseBranch": "main",
+    "worktreeDir": "../{repo}.worktrees/{id}"
   }
 }

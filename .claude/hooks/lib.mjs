@@ -1,6 +1,7 @@
 // Shared helpers for workstation hooks. Node built-ins only, no dependencies.
 import { readFileSync, existsSync, appendFileSync, readdirSync, statSync } from "node:fs";
-import { join, relative, isAbsolute, sep } from "node:path";
+import { join, relative, isAbsolute, sep, dirname } from "node:path";
+import { spawnSync } from "node:child_process";
 
 export function readStdin() {
   try {
@@ -158,6 +159,61 @@ export function logCardEvent(root, role, event, detail = {}) {
     if (!existsSync(dir)) return;
     appendFileSync(join(dir, "log.jsonl"), JSON.stringify({ at: new Date().toISOString(), event, ...detail }) + "\n");
   } catch {}
+}
+
+// ---------- Git scope ----------
+function git(dir, ...args) {
+  const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8" });
+  return r.status === 0 ? r.stdout.trim() : null;
+}
+
+// Worktree root, current branch (null = detached HEAD) and the repository's common git dir
+// for the nearest existing directory of `path`. null if not inside a git repository.
+export function gitContext(path) {
+  let dir = path;
+  while (dir && !existsSync(dir)) dir = dirname(dir);
+  if (dir && existsSync(dir) && !statSync(dir).isDirectory()) dir = dirname(dir);
+  const top = dir && git(dir, "rev-parse", "--show-toplevel");
+  if (!top) return null;
+  return {
+    top,
+    branch: git(top, "symbolic-ref", "--quiet", "--short", "HEAD"),
+    common: git(top, "rev-parse", "--path-format=absolute", "--git-common-dir"),
+  };
+}
+
+export const branchMatches = (patterns = [], name) => !!name && patterns.some((p) => globToRegex(p).test(name));
+
+// Is writing allowed on this worktree's branch for this role? Returns a reason or null.
+export function checkGit(policy, ctx, role) {
+  const g = policy.git;
+  if (!g?.enabled || !ctx) return null;
+  const how = `Create a work branch (git switch -c feature/<name>) or a card worktree (node scripts/start-card.mjs <CARD-ID> --type <type>).`;
+  if (!ctx.branch) return `Git scope: ${ctx.top} is on a detached HEAD. Agents only write on a work branch. ${how}`;
+  if (branchMatches(g.protectedBranches, ctx.branch)) return `Git scope: '${ctx.branch}' is a protected branch; agents never write on it. ${how}`;
+  if (!branchMatches(g.workBranches, ctx.branch)) return `Git scope: '${ctx.branch}' is not a work branch (${g.workBranches.join(", ")}). ${how}`;
+  if (role.startsWith("card:")) {
+    const want = g.cardBranch.replace("{id}", role.slice(5));
+    if (ctx.branch !== want) return `Git scope: card ${role.slice(5)} works only on branch '${want}', but this worktree is on '${ctx.branch}'.`;
+  }
+  return null;
+}
+
+// Resolve a write target to the worktree it belongs to. Writes into another worktree of the
+// same repository are judged against that worktree (its policy, role and branch). Writes into
+// a different repository, or outside any repository, are outside the project.
+export function resolveTarget(sessionRoot, absPath) {
+  const sessionCtx = gitContext(sessionRoot);
+  const ctx = gitContext(absPath);
+  let root = sessionRoot;
+  if (ctx && sessionCtx) {
+    if (ctx.common !== sessionCtx.common) return { error: `Boundary: ${absPath} belongs to another repository. Writes stay inside this project and its worktrees.` };
+    root = ctx.top;
+  }
+  const rel = relative(root, absPath).split(sep).join("/");
+  if (rel.startsWith("..") || isAbsolute(rel)) return { error: `Boundary: ${absPath} is outside the project. Writes stay inside the repo and its worktrees.` };
+  const policy = existsSync(join(root, ".workstation", "policy.json")) ? loadPolicy(root) : loadPolicy(sessionRoot);
+  return { root, rel, ctx: ctx && sessionCtx ? ctx : null, policy, role: currentRole(root) };
 }
 
 // ---------- UX recipes ----------

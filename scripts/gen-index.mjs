@@ -34,6 +34,17 @@ const out = [
   "",
   "Set with `node scripts/set-role.mjs <role> [ID]`.",
   "",
+  ...(policy.git?.enabled
+    ? [
+        "## Git scope",
+        "",
+        `- Protected (agents never write, commit, merge into or push): ${policy.git.protectedBranches.map((b) => "`" + b + "`").join(", ")}`,
+        `- Work branches (agents may write): ${policy.git.workBranches.map((b) => "`" + b + "`").join(", ")}`,
+        `- A card writes, commits and pushes only on \`${policy.git.cardBranch}\`, in its worktree \`${policy.git.worktreeDir}\` (\`node scripts/start-card.mjs\`).`,
+        "- Any other branch, or a detached HEAD, is read-only for agents. Force pushes, --no-verify, git config changes and history rewrites are human-only.",
+        "",
+      ]
+    : []),
   "## Loop guard",
   "",
   `Blocks after the same command runs ${lg.sameCommandMax} times, the same file is edited ${lg.sameFileEditMax} times, or ${lg.toolCallsMax} tool calls in one session. Reset with \`node scripts/reset-guard.mjs\`.`,
