@@ -44,8 +44,8 @@ If it fails, the spec isn't clear enough. **Grill**: if the `grill-me` skill is 
 - anything the human can't decide now: create `.workstation/knowledge/decisions/open/DEC-<next>.md` from the template, add its id to the spec's `decisions:` list, and log `decision-opened`
 
 **Recipes** (`recipes:` and `keeps:` in the spec front matter, see `.workstation/templates/recipe.md`):
-- **new:** the recipes *are* the spec. Draft one per user-visible state change in `.workstation/flows/<flow>/` as you grill (Evidence = this card's spec). Confirm each with `node .workstation/bin/confirm-recipe.mjs <id> --by human` once the human has agreed to it.
-- **keeps** (any type, and always when adding to existing code, e.g. a new submodule in a legacy app): the existing screens and behaviors the card plugs into or could break. If they have no recipes yet, ask the human to run `/extract-recipes <flow> <paths>` for them first.
+- **new:** the recipes *are* the spec. Draft one per observable behavior change in `.workstation/flows/<flow>/` as you grill (Evidence = this card's spec), with the right `actor` and `surface` (UI, API, CLI, job, event or library). Confirm each with `node .workstation/bin/confirm-recipe.mjs <id> --by human` once the human has agreed to it.
+- **keeps** (any type, and always when changing or extending existing code): the existing behavior the card plugs into or could break, whether that's screens, endpoints, commands or jobs. If it has no recipes yet, ask the human to run `/extract-recipes <flow> <paths>` for it first.
 - **maintain:** the bug becomes a recipe (or a correction to an existing one) before the fix.
 - **modernize:** the recipes of the flow being modernized go in `keeps:`.
 
@@ -67,7 +67,7 @@ Log `stage name=plan`.
   - **modernize:** the first tasks write characterization tests that pass on the *current* code, before any change.
   - **keeps:** the first tasks are `/prove-recipe <id>` for every `keeps` recipe. They must pass on the current code, before any change (this is the `lock-behavior` phase, and it's required whenever `keeps:` is non-empty).
   - **new:** for each recipe, a task writes its proof test and runs `node .workstation/bin/prove.mjs <id> --expect-fail` (it must fail first); the implementation tasks come after; a final task per recipe runs `node .workstation/bin/prove.mjs <id>` to lock it.
-  - **discover:** no code. Tasks produce knowledge: business rules in `.workstation/knowledge/legacy/` (each with `file:line` and the commit it was read at), recipes via `/extract-recipes`, the brief's proposed changes in `doc-changes.md`, and open questions as DECs. Done checks are scripts like `node .workstation/bin/check-recipes.mjs <flow>`.
+  - **discover:** no code. Tasks produce knowledge: business rules in `.workstation/knowledge/rules/` (each with its source: `file:line @commit`, a spec, or a stakeholder), recipes via `/extract-recipes`, the brief's proposed changes in `doc-changes.md`, and open questions as DECs. Done checks are scripts like `node .workstation/bin/check-recipes.mjs <flow>`.
 - **Claims** (`claims.md`): code paths relative to the card's checkout: the minimal set of globs from the exploration, plus where its proof tests go. Narrow beats broad. Discover cards have no claims.
 
 Run `node .workstation/bin/check-card.mjs <ID>` until it passes.

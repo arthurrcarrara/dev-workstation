@@ -92,12 +92,12 @@
     "Every task names its done check before work starts.",
     "Shortcuts are allowed only if recorded as DEBT-xxx.",
     "Questions you cannot settle go to knowledge/decisions/open/DEC-xxx.md, not into guesses.",
-    "Recipes describe what the user sees, not how the code does it. One When per recipe."
+    "Recipes describe what can be observed from outside (shown, returned, stored, sent), not how the code does it. One trigger per recipe."
   ],
   "proof": {
-    "$comment": "Proof levels for UX recipes, lowest first. Each is a command with {file} replaced by the recipe's proof test path; null = not available in this project. Set real commands per stack/project, e.g. component: 'npx vitest run {file}', flow: 'npx playwright test {file}'.",
+    "$comment": "Proof levels for recipes, lowest first. Each is a command with {file} replaced by the recipe's proof test path (relative to the code checkout); null = not available in this project. Set commands per project in .workstation/config.json, e.g. unit: 'npm test -- {file}', integration: 'pytest {file}', e2e: 'npx playwright test {file}'. A stack profile may add its own levels (e.g. 'component' for UI).",
     "unit": null,
-    "component": null,
-    "flow": null
+    "integration": null,
+    "e2e": null
   }
 }

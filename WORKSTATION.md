@@ -1,6 +1,8 @@
 # Developer workstation
 
-A stack-agnostic harness for AI-assisted development with Claude Code. It lives **inside each project but invisible to it**: nothing is committed to the project, and nothing touches your user-level Claude settings. It keeps agents within boundaries, stops loops, gives every card a checked path from "ready" to "done", and builds up knowledge of the project (business rules, UX recipes, decisions, debt) as you work.
+A stack-agnostic harness for AI-assisted development with Claude Code. It lives **inside each project but invisible to it**: nothing is committed to the project, and nothing touches your user-level Claude settings. It keeps agents within boundaries, stops loops, gives every card a checked path from "ready" to "done", and builds up knowledge of the project (business rules, behavior recipes, decisions, debt) as you work.
+
+It works with any scope: frontend, backend, CLI tools, jobs, libraries, new code or old. Nothing in the core assumes a stack; stack specifics live in profiles and in each project's config.
 
 Everything is enforced by hooks and scripts, not by asking the agent nicely.
 
@@ -13,8 +15,8 @@ Everything is enforced by hooks and scripts, not by asking the agent nicely.
   .workstation/                 its own local git repo: the project's knowledge
     policy.json  config.json    boundaries, sensors and proof commands  (yours to edit)
     INDEX.md                    generated from the policy
-    knowledge/                  brief, business rules, decisions (DEC, ADR), debt, architecture
-    flows/<flow>/               UX recipes + generated FLOW.md
+    knowledge/                  brief, business rules (rules/), decisions (DEC, ADR), debt, architecture
+    flows/<flow>/               recipes (observable behavior) + generated FLOW.md
     cards/<ID>/                 spec, plan, tasks, claims, log, pr.md
     bin/ hooks/ profiles/ templates/   harness copy (refreshed by the installer, not knowledge)
     state/                      active role, loop-guard counters
@@ -26,7 +28,7 @@ All of it is listed in the project's `.git/info/exclude`: the project's local ig
 ## Install
 
 ```bash
-node install.mjs ../legacy-app                    # from this repo
+node install.mjs ../my-project                    # from this repo
 ```
 Re-running it upgrades the harness and never touches the project's policy, config or knowledge. Then set the project's commands in `.workstation/config.json`:
 
@@ -34,23 +36,24 @@ Re-running it upgrades the harness and never touches the project's policy, confi
 {
   "profile": "generic",
   "sensors": { "test": "npm test", "lint": "npm run lint", "typecheck": null, "build": null },
-  "proof":   { "component": "npx vitest run {file}", "flow": "npx playwright test {file}" }
+  "proof":   { "unit": "npm test -- {file}", "integration": null, "e2e": "npx playwright test {file}" }
 }
 ```
+Use whatever your stack runs: `pytest {file}`, `go test ./...`, `dotnet test`, `bats {file}`. Proof levels are `unit`, `integration` and `e2e` by default; a stack profile can add its own (e.g. `component` for UI).
 
 To remove it: delete `.workstation/`, `.worktrees/` (after `git worktree prune`), the workstation entries in `.claude/` and the block in `.git/info/exclude`.
 
 ## How work flows
 
-1. **You create a feature branch** from your stable version: `git branch feature/loyalty-points v1.4.0`. The workstation never creates or chooses branches.
-2. **Start Claude Code in the project root** and run `/work-card new "Loyalty points in the header"`.
+1. **You create a feature branch** from your stable version: `git branch feature/invoice-export v1.4.0`. The workstation never creates or chooses branches.
+2. **Start Claude Code in the project root** and run `/work-card new "Export invoices as CSV"`.
    - Claude asks which branch and which type, then runs `start-card.mjs`.
    - That picks up your branch where it's checked out, or creates a worktree for it in `.worktrees/`.
    - The knowledge repo moves to a branch with the same name, and the card becomes active.
 3. **The pipeline runs** (below). Code is written only in your branch's checkout, within the card's claims.
 4. **Everything is committed locally.** Code goes on your branch; knowledge goes on the knowledge repo's same-named branch. `pr.md` holds a PR description.
 5. **You review and push.** Agents never push, never open PRs, never write to GitHub.
-6. **After the code is merged,** `node .workstation/bin/merge-knowledge.mjs feature/loyalty-points` moves the card's knowledge into stable knowledge (the knowledge repo's `main`). If the code was abandoned, `--discard` drops it.
+6. **After the code is merged,** `node .workstation/bin/merge-knowledge.mjs feature/invoice-export` moves the card's knowledge into stable knowledge (the knowledge repo's `main`). If the code was abandoned, `--discard` drops it.
 
 So stable knowledge only ever describes code that actually shipped. One card is active per project at a time.
 
@@ -63,7 +66,7 @@ So stable knowledge only ever describes code that actually shipped. One card is 
 | `new` | Something that did not exist | understand, **spec**, implement, verify | yes |
 | `discover` | Gather knowledge: rules, recipes, brief, open questions | understand, document | **no** |
 
-`discover` is how the workstation learns a project before changing it, e.g. mapping the legacy screens a new submodule will plug into.
+`discover` is how the workstation learns a project before changing it: mapping existing behavior, recording business rules, and finding open questions, before any code changes. Its recipes then become the `keeps` of the cards that change that area.
 
 ## The pipeline: /work-card
 
@@ -78,15 +81,15 @@ So stable knowledge only ever describes code that actually shipped. One card is 
 
 Run the session on your strongest model: it plans and verifies; the subagents are pinned to theirs.
 
-## UX recipes
+## Recipes: observable behavior
 
-A user flow is split into **recipes**, one per user-visible state change:
+A **flow** (a user journey, an API workflow, a pipeline, a command) is split into **recipes**, one per observable behavior change, on any interface:
 - **Given:** a starting state (including mocked API responses)
-- **When:** exactly one user action
-- **Then:** 1 to 5 observable assertions
+- **When:** exactly one trigger: a user action, an API call, a command, a scheduled run, an event
+- **Then:** 1 to 5 outcomes checkable from outside: what's shown, returned, printed, stored, sent or emitted
 - **Evidence:** `file:line @commit`
 
-Proving every recipe proves the flow.
+Each recipe also says who triggers it (`actor`: user, client, operator, system, schedule) and where it's observed (`surface`: ui, api, cli, job, event, lib). Proving every recipe proves the flow.
 
 **Lifecycle:** `draft` → `confirmed` → `locked`.
 - **Confirmed:** by `confirm-recipe.mjs`, which requires evidence and no open decisions.
@@ -102,6 +105,15 @@ Proving every recipe proves the flow.
 
 A card is done only when all its recipes and keeps are locked.
 
+## Business rules
+
+`.workstation/knowledge/rules/<domain>.md` holds the project's rules in business language, whatever their origin. Each rule records its source:
+- `code: file:line @commit`, read from existing code
+- `spec: <card or doc>`
+- `stakeholder: <who>, <date>`
+
+Rules go `draft` → `confirmed` → `locked`. A rule is locked once a recipe that cites it in `rules:` is proven. Cards and the `rule-extractor` role write them.
+
 ## Boundaries
 
 `.workstation/INDEX.md` lists every rule; it's generated from `policy.json`, so the two can't drift apart. In short:
@@ -110,6 +122,7 @@ A card is done only when all its recipes and keeps are locked.
 - **Shared knowledge:** the brief and the architecture docs. Changed only by doc-sync.
 - **Decisions and debt:** decisions are open to anyone; ADRs are append-only; debt is created by cards and its status updated by doc-sync.
 - **Cards:** each card's folder is written only by that card; its log only by scripts.
+- **Business rules:** written by cards or `rule-extractor`.
 - **Code:** only in the checkout of the active card's branch, and only within its claims. Discover cards write none.
 
 ## Git scope
@@ -122,7 +135,7 @@ A card is done only when all its recipes and keeps are locked.
 
 ## Roles
 
-`session` (default), `card:<ID>` (the active card), `legacy-inspector`, `recipe-extractor` and `doc-sync`. Agents may only enter a card from `session` and return to `session`. Everything else is set by you: `! node .workstation/bin/set-role.mjs <role>`. Resetting the loop guard and merging knowledge are also yours.
+`session` (default), `card:<ID>` (the active card), `rule-extractor`, `recipe-extractor` and `doc-sync`. Agents may only enter a card from `session` and return to `session`. Everything else is set by you: `! node .workstation/bin/set-role.mjs <role>`. Resetting the loop guard and merging knowledge are also yours.
 
 ## Loop guard
 

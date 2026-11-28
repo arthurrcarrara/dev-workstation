@@ -1,5 +1,5 @@
 {
-  "$comment": "Write boundaries for this project. Paths are relative to the project root. Workstation data lives in .workstation/ (a nested, local git repo, excluded from the project's git). Code is written only in a worktree or checkout that is on the card's branch; code paths are relative to that checkout. Rules are checked top to bottom; first match wins. Roles: 'session' (default), 'card:<ID>', 'legacy-inspector', 'recipe-extractor', 'doc-sync'. '*' = any role. '{id}' captures a card id. Regenerate .workstation/INDEX.md after editing: node .workstation/bin/gen-index.mjs",
+  "$comment": "Write boundaries for this project. Paths are relative to the project root. Workstation data lives in .workstation/ (a nested, local git repo, excluded from the project's git). Code is written only in a worktree or checkout that is on the card's branch; code paths are relative to that checkout. Rules are checked top to bottom; first match wins. Roles: 'session' (default), 'card:<ID>', 'rule-extractor', 'recipe-extractor', 'doc-sync'. '*' = any role. '{id}' captures a card id. Regenerate .workstation/INDEX.md after editing: node .workstation/bin/gen-index.mjs",
   "rules": [
     {
       "path": ".git/**",
@@ -150,15 +150,15 @@
       ]
     },
     {
-      "path": ".workstation/knowledge/legacy/**",
-      "kind": "owned",
-      "description": "Business rules extracted from code, each with file:line @commit and inferred/confirmed/locked status. Written by legacy-inspector or a card (usually discover).",
+      "path": ".workstation/knowledge/rules/**",
+      "kind": "rules",
+      "description": "Business rules, whatever their origin (code, spec, stakeholder), each with its source and draft/confirmed/locked status. Written by rule-extractor or a card.",
       "create": [
-        "legacy-inspector",
+        "rule-extractor",
         "card:*"
       ],
       "edit": [
-        "legacy-inspector",
+        "rule-extractor",
         "card:*"
       ]
     },
@@ -205,7 +205,7 @@
     {
       "path": ".workstation/flows/**",
       "kind": "recipes",
-      "description": "UX recipes. Drafted by recipe-extractor, a session or a card; status moves to confirmed/locked only through the recipe scripts.",
+      "description": "Recipes: observable behavior of any interface (UI, API, CLI, job, event, library). Drafted by recipe-extractor, a session or a card; status moves to confirmed/locked only through the recipe scripts.",
       "create": [
         "recipe-extractor",
         "session",

@@ -69,7 +69,7 @@ if (!existsSync(join(W, "config.json"))) {
   writeFileSync(join(W, "config.json"), JSON.stringify(cfg, null, 2) + "\n");
   report.seeded.push(".workstation/config.json");
 }
-for (const d of ["cards", "flows", "knowledge/legacy", "knowledge/decisions/open", "knowledge/decisions/adr", "knowledge/debt", "knowledge/architecture", "knowledge/generated", "state"]) {
+for (const d of ["cards", "flows", "knowledge/rules", "knowledge/decisions/open", "knowledge/decisions/adr", "knowledge/debt", "knowledge/architecture", "knowledge/generated", "state"]) {
   mkdirSync(join(W, d), { recursive: true });
   if (d !== "state" && !readdirSync(join(W, d)).length) writeFileSync(join(W, d, ".gitkeep"), "");
 }

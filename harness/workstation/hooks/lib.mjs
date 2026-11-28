@@ -287,9 +287,11 @@ export function judgeWrite(root, absPath, isEditFn, extra = () => null) {
   return { reason: checkWrite(root, policy, role, t.rel, isEdit) || extra(t, role) || gitReason, t, role };
 }
 
-// ---------- UX recipes ----------
+// ---------- recipes (observable behavior of any interface) ----------
 export const RECIPE_KINDS = ["happy", "edge", "error", "empty", "loading", "permission"];
 export const RECIPE_STATUSES = ["draft", "confirmed", "locked"];
+export const RECIPE_ACTORS = ["user", "client", "operator", "system", "schedule"];
+export const RECIPE_SURFACES = ["ui", "api", "cli", "job", "event", "lib"];
 export const RECIPE_REL = /^\.workstation\/flows\/[^_][^/]*\/[^/]+\.recipe\.md$/;
 
 export const recipePath = (root, id) => join(ws(root).flows, `${id}.recipe.md`);
@@ -329,8 +331,10 @@ export function recipeProblems(id, r, proofLevels, codeRoot = null) {
   if (!/^\d{2}[a-z]?$/.test(r.fm.step || "") || !file.startsWith(r.fm.step + "-")) p.push(`step '${r.fm.step}' must be NN or NNa and prefix the file name`);
   if (!RECIPE_KINDS.includes(r.fm.kind)) p.push(`kind must be one of ${RECIPE_KINDS.join(", ")}`);
   if (!RECIPE_STATUSES.includes(r.fm.status)) p.push(`status must be one of ${RECIPE_STATUSES.join(", ")}`);
+  if (r.fm.actor && !RECIPE_ACTORS.includes(r.fm.actor)) p.push(`actor must be one of ${RECIPE_ACTORS.join(", ")}`);
+  if (r.fm.surface && !RECIPE_SURFACES.includes(r.fm.surface)) p.push(`surface must be one of ${RECIPE_SURFACES.join(", ")}`);
   if (!r.given.length) p.push("Given is empty");
-  if (r.when.length !== 1) p.push(`When must have exactly one user action (has ${r.when.length})`);
+  if (r.when.length !== 1) p.push(`When must have exactly one trigger (has ${r.when.length})`);
   if (r.then.length < 1 || r.then.length > 5) p.push(`Then must have 1 to 5 assertions (has ${r.then.length})`);
   if (r.fm.proofLevel && proofLevels && !proofLevels.includes(r.fm.proofLevel)) p.push(`proofLevel '${r.fm.proofLevel}' is not in the profile (${proofLevels.join(", ")})`);
   if (r.fm.status !== "draft") {

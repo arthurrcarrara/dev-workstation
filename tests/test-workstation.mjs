@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const WS = join(fileURLToPath(import.meta.url), "..", "..");
 const tmp = mkdtempSync(join(tmpdir(), "ws-e2e-"));
-const P = join(tmp, "legacy-app");
+const P = join(tmp, "project");
 const OTHER = join(tmp, "other-repo");
 let failed = 0;
 const check = (desc, ok, detail = "") => {
@@ -56,10 +56,10 @@ check("project's tracked .claude/settings.json untouched", JSON.parse(readFileSy
 check("hooks are in settings.local.json", JSON.parse(readFileSync(join(P, ".claude", "settings.local.json"), "utf8")).hooks.PreToolUse.length === 3);
 check("knowledge repo exists on main with a first commit", git(["symbolic-ref", "--short", "HEAD"], W()).stdout.trim() === "main" && git(["log", "--oneline"], W()).stdout.trim().length > 0);
 check("harness copies are not knowledge", !git(["ls-files"], W()).stdout.includes("bin/") && git(["ls-files"], W()).stdout.includes("policy.json"));
-writeFileSync(W("config.json"), JSON.stringify({ profile: "generic", sensors: { test: "exit 0" }, proof: { flow: "node {file}" } }));
+writeFileSync(W("config.json"), JSON.stringify({ profile: "generic", sensors: { test: "exit 0" }, proof: { e2e: "node {file}" } }));
 git(["commit", "-qam", "config"], W());
 r = sh("node", [join(WS, "install.mjs"), P], WS);
-check("re-install keeps the project's config", JSON.parse(readFileSync(W("config.json"), "utf8")).proof.flow === "node {file}");
+check("re-install keeps the project's config", JSON.parse(readFileSync(W("config.json"), "utf8")).proof.e2e === "node {file}");
 check("re-install doesn't duplicate hooks", JSON.parse(readFileSync(join(P, ".claude", "settings.local.json"), "utf8")).hooks.PreToolUse.length === 3);
 check("re-install keeps the project invisible", git(["status", "--porcelain"]).stdout.trim() === "");
 
@@ -77,6 +77,10 @@ expect("harness: knowledge git internals", 2, write(W(".git", "config")));
 expect("INDEX.md is generated", 2, write(W("INDEX.md")));
 expect("session can open a decision", 0, write(W("knowledge", "decisions", "open", "DEC-001.md")));
 expect("only doc-sync edits the brief", 2, write(W("knowledge", "brief.md")));
+expect("a plain session can't write business rules", 2, write(W("knowledge", "rules", "billing.md")));
+bin("set-role", ["rule-extractor"]);
+expect("rule-extractor writes business rules", 0, write(W("knowledge", "rules", "billing.md")));
+bin("set-role", ["session"]);
 expect("another repository is off limits", 2, write(join(OTHER, "x.js")));
 expect("scratch outside any repo is fine (shell)", 0, bash(`echo x > ${join(tmp, "scratch.txt")}`));
 
@@ -107,9 +111,10 @@ writeFileSync(W("cards", "CARD-1", "claims.md"), "```claims\nsrc/loyalty/**\ne2e
 expect("claimed code in its worktree is allowed", 0, write(join(WT, "src", "loyalty", "Points.jsx")));
 expect("claimed code via shell in its worktree is allowed", 0, bash(`echo x > ${join(WT, "src", "loyalty", "x.js")}`));
 expect("relative shell write from the worktree is judged there", 0, bash("echo x > src/loyalty/y.js", WT));
-expect("legacy code outside claims stays untouched", 2, write(join(WT, "src", "header", "Header.jsx")));
+expect("existing code outside claims stays untouched", 2, write(join(WT, "src", "header", "Header.jsx")));
 expect("card creates an ADR", 0, write(W("knowledge", "decisions", "adr", "ADR-001.md")));
 expect("card creates debt", 0, write(W("knowledge", "debt", "DEBT-001.md")));
+expect("card records business rules", 0, write(W("knowledge", "rules", "billing.md")));
 writeFileSync(W("knowledge", "debt", "DEBT-001.md"), "x");
 expect("card can't edit existing debt", 2, edit(W("knowledge", "debt", "DEBT-001.md"), "x", "y"));
 expect("card commits code on its branch", 0, bash("git commit -m x", WT));
@@ -134,13 +139,13 @@ expect("card can't write in another feature's checkout", 2, write(join(P, ".work
 expect("card can't commit in another feature's checkout", 2, bash("git commit -m x", join(P, ".worktrees", "feature-other")));
 
 // ---------- recipes ----------
-const recipe = (id, { status = "draft", evidence = "- src/header/Header.jsx:1", proof = "null", open = "[]", when = ["- Click the points badge"] } = {}) => {
+const recipe = (id, { status = "draft", evidence = "- src/header/Header.jsx:1", proof = "null", open = "[]", when = ["- Click the points badge"], actor = "user", surface = "ui", then = "- Points total is shown" } = {}) => {
   const [flow, file] = id.split("/");
   mkdirSync(W("flows", flow), { recursive: true });
   writeFileSync(W("flows", flow, `${file}.recipe.md`), [
-    "---", `id: ${id}`, `flow: ${flow}`, `step: ${file.slice(0, 2)}`, "kind: happy", `status: ${status}`, "rules: []", "components: []",
-    "proofLevel: flow", `proof: ${proof}`, `open: ${open}`, "confirmedBy: null", "---", `# ${file}`, "", "## Given", "- Logged in", "",
-    "## When", ...when, "", "## Then", "- Points total is shown", "", "## Evidence", evidence, "",
+    "---", `id: ${id}`, `flow: ${flow}`, `step: ${file.slice(0, 2)}`, "kind: happy", `actor: ${actor}`, `surface: ${surface}`, `status: ${status}`, "rules: []", "components: []",
+    "proofLevel: e2e", `proof: ${proof}`, `open: ${open}`, "confirmedBy: null", "---", `# ${file}`, "", "## Given", "- Logged in", "",
+    "## When", ...when, "", "## Then", then, "", "## Evidence", evidence, "",
   ].join("\n"));
 };
 recipe("header/01-render");
@@ -148,8 +153,16 @@ expect("agent can't confirm a recipe by hand", 2, edit(W("flows", "header", "01-
 expect("recipes can't be edited via shell", 2, bash(`sed -i 's/draft/locked/' ${W("flows", "header", "01-render.recipe.md")}`));
 recipe("header/02-two", { when: ["- Click", "- Click again"] });
 r = bin("check-recipes");
-check("check-recipes rejects two Whens", r.status === 1 && /exactly one user action/.test(r.stdout), r.stdout);
+check("check-recipes rejects two Whens", r.status === 1 && /exactly one trigger/.test(r.stdout), r.stdout);
 rmSync(W("flows", "header", "02-two.recipe.md"));
+recipe("invoice-api/01-create", { actor: "client", surface: "api", when: ["- POST /invoices with a valid body"], then: "- Responds 201 with the invoice id", evidence: "- src/api/invoices.js:20" });
+recipe("nightly-sync/01-run", { actor: "schedule", surface: "job", when: ["- The 02:00 sync job runs"], then: "- Changed records are exported to the warehouse", evidence: "- jobs/sync.js:5" });
+r = bin("check-recipes");
+check("API and job recipes are valid recipes", r.status === 0 && /3 recipes/.test(r.stdout), r.stdout);
+recipe("nightly-sync/02-bad", { actor: "robot", surface: "fax" });
+r = bin("check-recipes");
+check("unknown actor and surface are rejected", r.status === 1 && /actor must be one of/.test(r.stdout) && /surface must be one of/.test(r.stdout), r.stdout);
+rmSync(W("flows", "nightly-sync", "02-bad.recipe.md"));
 r = bin("confirm-recipe", ["header/01-render", "--by", "recipe-reviewer"]);
 check("confirm-recipe promotes a valid draft", r.status === 0 && /status: confirmed/.test(readFileSync(W("flows", "header", "01-render.recipe.md"), "utf8")), r.stdout + r.stderr);
 check("FLOW.md generated", existsSync(W("flows", "header", "FLOW.md")));
