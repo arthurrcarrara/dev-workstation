@@ -40,7 +40,7 @@ const walk = (dir) =>
     return statSync(join(src, rel)).isDirectory() ? walk(rel) : [rel];
   });
 
-const HARNESS = [...walk(".claude/hooks"), ...walk("scripts").filter((f) => !f.endsWith("install.mjs")), ...walk("profiles"), "WORKSTATION.md"];
+const HARNESS = [...walk(".claude/hooks"), ...walk(".claude/skills"), ...walk(".claude/agents"), ...walk("scripts").filter((f) => !f.endsWith("install.mjs")), ...walk("profiles"), "WORKSTATION.md"];
 const SEED = [
   ".workstation/policy.json",
   ...walk("cards/_TEMPLATE"),

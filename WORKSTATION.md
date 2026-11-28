@@ -10,7 +10,10 @@ Everything is enforced by hooks and scripts, not by asking the agent nicely.
 .workstation/policy.json          write boundaries + loop limits (single source of truth)
 .claude/settings.json             registers the PreToolUse hooks
 .claude/hooks/boundary-guard.mjs  blocks writes the policy doesn't allow for the active role
+.claude/hooks/bash-guard.mjs      same policy for shell writes; guards role switching and guard reset
 .claude/hooks/loop-guard.mjs      circuit breaker: repeated commands, file thrashing, call budget
+.claude/skills/work-card/         /work-card: runs one card through the whole pipeline
+.claude/agents/                   card-explorer (haiku), card-builder (sonnet), card-reviewer (opus)
 profiles/generic/                 stack-agnostic phases, card types, sensors, rules
 profiles/_TEMPLATE/               start here for a stack profile (react-frontend, node-backend...)
 workstation.config.json           per-project: which profile, sensor command overrides
@@ -25,13 +28,16 @@ knowledge/
 cards/_TEMPLATE/   spec (with type), plan (phases), tasks, claims, doc-changes
 scripts/
   install.mjs      integrate the workstation into a project
+  new-card.mjs     scaffold a card from the template
   set-role.mjs     set the active role
-  check-card.mjs   definition of ready / done for a card
+  check-card.mjs   definition of ready (--intake: spec only) / done for a card
+  card-log.mjs     record a pipeline event in cards/<ID>/log.jsonl
+  card-report.mjs  pilot metrics across cards
   run-sensors.mjs  run the project's test/lint/typecheck/build commands
   gen-index.mjs    regenerate docs/INDEX.md (--check for CI)
   reset-guard.mjs  clear loop-guard counters
-  test-hooks.mjs        31 boundary + loop checks
-  test-integration.mjs  17 install / card / sensor checks
+  test-hooks.mjs        49 boundary, shell, role and loop checks
+  test-integration.mjs  29 install / card / sensor / metrics checks
 ```
 
 Requires Node 18+. No dependencies.
@@ -70,16 +76,31 @@ Defined in the profile, so a stack can add its own. The generic profile has thre
 
 A card's agent can't write code until `cards/<ID>/spec.md` declares a valid `type`.
 
-## A card's life
+## Running a card: /work-card
 
 ```bash
-# 1. create cards/CARD-12/ from cards/_TEMPLATE (spec, plan, tasks, claims)
-node scripts/check-card.mjs CARD-12            # ready? type, criteria, required phases, claims, done checks
-node scripts/set-role.mjs card CARD-12         # agent may now write only its claimed files
-node scripts/run-sensors.mjs                   # verify phase
-node scripts/check-card.mjs CARD-12 --done     # all tasks done, no linked decision still open
-node scripts/set-role.mjs session
+node scripts/new-card.mjs CARD-12 --type modernize --title "Cart total rewrite"
 ```
+Then in Claude Code: `/work-card CARD-12`. Run the session on your strongest model; the orchestrator plans and verifies, and subagents do the rest.
+
+| Stage | Who | Gate |
+|---|---|---|
+| 1. Intake | orchestrator (grills you if the spec is unclear) | `check-card --intake` passes |
+| 2. Enter card | `set-role card CARD-12` | from here, writes limited to the card + claims |
+| 3. Explore | **card-explorer** (haiku, read-only; uses Graphify if present) | summary in plan.md |
+| 4. Plan | orchestrator: phases, tasks with done checks, claims | `check-card` passes + **your approval** |
+| 5. Build | **card-builder** (sonnet), one task at a time; orchestrator re-runs each done check | max 2 retries per task, then a DEC and you |
+| 6. Review | **card-reviewer** (opus), never the author | must-fix = 0; max 2 rounds, then you |
+| 7. Close | orchestrator: doc-changes, ADRs | `check-card --done`; back to `session` |
+
+Shortcuts become DEBT files, unsettled questions become DEC files, and every stage is logged.
+
+### Pilot metrics
+
+```bash
+node scripts/card-report.mjs
+```
+Per card: hours, review rounds, whether the first review was clean, must-fix count, human interventions, loop trips, sensor failures, decisions and debt created. These are the numbers that tell you whether the process works.
 
 ## Adding a stack profile
 
@@ -97,9 +118,12 @@ Edit `.workstation/policy.json` (humans only), then `node scripts/gen-index.mjs`
 
 It blocks the next tool call when one session runs the same command more than 5 times, edits the same file more than 8 times, or exceeds 400 tool calls. The agent is told to record what it tried in a `DEC-` file and ask you. After you've looked: `node scripts/reset-guard.mjs`. Tune the limits in `policy.json`.
 
+## Shell writes and roles
+
+The shell guard applies the same policy to redirects, `tee`, `mv`, `cp`, `ln`, `rm`, `touch`, `truncate` and `sed -i`. Agents may only enter a card from `session` and return to `session`. Switching to `doc-sync` or `legacy-inspector`, jumping between cards, and resetting the loop guard are human-only.
+
 ## Known gaps (later steps)
 
-- **Shell writes bypass the boundary hook.** Only the Write/Edit tools are checked. Planned: a Bash hook for redirects and `mv`/`cp`/`rm` into protected paths, plus a pre-commit check against `git diff`.
-- **Role switching is trusted.** An agent could run `set-role.mjs` itself. Planned: `/work-card` and `/doc-sync` skills set the role; a Bash hook blocks agents from calling it.
+- **Writes from inside programs** (`node -e`, a Python script, a build tool) aren't visible to the hooks. Planned: a pre-commit check that runs the policy against `git diff`.
 - **Claim overlap between cards** is not checked yet. That belongs to the board.
 - **Never add a Stop hook that always blocks.** It forces Claude to keep going and creates the infinite loop this guard prevents. If you add one, it must check `stop_hook_active`.

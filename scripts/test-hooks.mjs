@@ -78,6 +78,36 @@ for (const [desc, want, hook, role, tool, input] of cases) {
   console.log(`${ok ? "PASS" : "FAIL"}  ${desc}${ok ? "" : ` (expected ${want}, got ${got})`}`);
 }
 
+// Bash guard: shell writes follow the same policy; role and guard controls are protected.
+const S = "bash-guard.mjs";
+const sh = (command) => ({ command });
+const bashCases = [
+  ["shell: redirect into CLAUDE.md blocked", 2, null, "echo x > CLAUDE.md"],
+  ["shell: append to existing ADR blocked", 2, "card:CARD-1", "echo x >> knowledge/decisions/adr/ADR-001.md"],
+  ["shell: new ADR via redirect allowed", 0, "card:CARD-1", "echo x > knowledge/decisions/adr/ADR-009.md"],
+  ["shell: tee into generated index blocked", 2, null, "cat a | tee docs/INDEX.md"],
+  ["shell: card cannot rm debt", 2, "card:CARD-1", "rm -f knowledge/debt/DEBT-001.md"],
+  ["shell: mv into unclaimed path blocked", 2, "card:CARD-1", "mv src/features/cart/a.ts src/features/checkout/a.ts"],
+  ["shell: cp into claimed path allowed", 0, "card:CARD-1", "cp src/a.ts src/features/cart/a.ts"],
+  ["shell: sed -i on hooks blocked", 2, null, "sed -i 's/a/b/' .claude/hooks/lib.mjs"],
+  ["shell: card log cannot be touched directly", 2, "card:CARD-1", "touch cards/CARD-1/log.jsonl"],
+  ["shell: normal commands pass", 0, null, "npm test 2>&1 | tail -5"],
+  ["shell: /tmp and /dev/null are not policed", 0, null, "echo hi > /tmp/out.txt && ls > /dev/null"],
+  ["shell: fd redirects are not files", 0, null, "ls >&2"],
+  ["role: session may enter a card", 0, null, "node scripts/set-role.mjs card CARD-1"],
+  ["role: agent cannot become doc-sync", 2, null, "node scripts/set-role.mjs doc-sync"],
+  ["role: agent cannot become legacy-inspector", 2, "card:CARD-1", "node scripts/set-role.mjs legacy-inspector"],
+  ["role: card may return to session", 0, "card:CARD-1", "node scripts/set-role.mjs session"],
+  ["role: card cannot jump to another card", 2, "card:CARD-1", "node scripts/set-role.mjs card CARD-2"],
+  ["guard: agent cannot reset the loop guard", 2, null, "node scripts/reset-guard.mjs"],
+];
+for (const [desc, want, role, command] of bashCases) {
+  const got = run(S, role, "Bash", sh(command));
+  const ok = got === want;
+  if (!ok) failed++;
+  console.log(`${ok ? "PASS" : "FAIL"}  ${desc}${ok ? "" : ` (expected ${want}, got ${got})`}`);
+}
+
 // Loop guard: 6th identical command is blocked (sameCommandMax = 5 in the default policy).
 const L = "loop-guard.mjs";
 const codes = Array.from({ length: 6 }, () => run(L, null, "Bash", { command: "npm test" }, "loop"));

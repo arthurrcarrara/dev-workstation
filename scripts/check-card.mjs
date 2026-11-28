@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Definition of ready / done for a card, checked against the project's profile.
+//   node scripts/check-card.mjs CARD-123 --intake spec only (before planning)
 //   node scripts/check-card.mjs CARD-123          ready check (before code)
 //   node scripts/check-card.mjs CARD-123 --done   done check (before closing)
 // Exit 0 = passes, 1 = problems listed.
@@ -29,10 +30,14 @@ else {
   if (!criteria.length) problems.push("spec.md: no acceptance criteria (need at least one '- [ ] ...' line with real content)");
 }
 
+const intake = flag === "--intake";
+
 // plan.md: phases exist in the profile, required phases for the type are present
-const plan = read("plan.md");
+const plan = intake ? "" : read("plan.md");
 const known = new Set(profile.phases.map((p) => p.id));
-if (!plan) problems.push("plan.md is missing");
+if (intake) {
+  // Intake checks the spec only; plan, tasks and claims come later.
+} else if (!plan) problems.push("plan.md is missing");
 else {
   const listed = [...plan.matchAll(/^- ([\w-]+):/gm)].map((m) => m[1]);
   for (const p of listed) if (!known.has(p)) problems.push(`plan.md: phase '${p}' is not in profile '${profile.name}'`);
@@ -41,12 +46,14 @@ else {
 }
 
 // claims.md: at least one glob
-const claims = readClaims(root, id);
-if (claims === null) problems.push("claims.md is missing");
+const claims = intake ? [] : readClaims(root, id);
+if (intake) {
+  // skipped at intake
+} else if (claims === null) problems.push("claims.md is missing");
 else if (!claims.length || claims.every((g) => g.includes("<"))) problems.push("claims.md: declare at least one real path glob");
 
 // tasks.md: every task names a done check
-const tasks = read("tasks.md");
+const tasks = intake ? "| 0 | - | - | - | - |" : read("tasks.md");
 const rows = tasks
   ? tasks.split("\n").filter((l) => /^\|\s*\d+\s*\|/.test(l)).map((l) => l.split("|").slice(1, -1).map((c) => c.trim()))
   : [];
@@ -61,7 +68,7 @@ if (flag === "--done") {
   }
 }
 
-const label = flag === "--done" ? "done" : "ready";
+const label = flag === "--done" ? "done" : intake ? "ready to plan" : "ready";
 if (problems.length) {
   console.log(`${id} is NOT ${label}:\n` + problems.map((p) => `  - ${p}`).join("\n"));
   process.exit(1);

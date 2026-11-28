@@ -5,7 +5,7 @@
 // State lives in .workstation/state/<session>.json. Reset: node scripts/reset-guard.mjs
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { readStdin, projectDir, loadPolicy, toRelative, deny } from "./lib.mjs";
+import { readStdin, projectDir, loadPolicy, toRelative, deny, currentRole, logCardEvent } from "./lib.mjs";
 
 const input = readStdin();
 const root = projectDir(input);
@@ -37,5 +37,8 @@ if (input.tool_name === "Bash") {
 if (!breach && state.calls > cfg.toolCallsMax) breach = `used ${state.calls} tool calls this session`;
 
 writeFileSync(file, JSON.stringify(state, null, 2));
-if (breach) deny(`${cfg.message} (You ${breach}.)`);
+if (breach) {
+  logCardEvent(root, currentRole(root), "loop-trip", { detail: breach });
+  deny(`${cfg.message} (You ${breach}.)`);
+}
 process.exit(0);
