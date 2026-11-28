@@ -53,7 +53,7 @@ const out = [
     : []),
   "## Loop guard",
   "",
-  `Blocks after the same command runs ${lg.sameCommandMax} times, the same file is edited ${lg.sameFileEditMax} times, or ${lg.toolCallsMax} tool calls in one session. Reset (human): \`node .workstation/bin/reset-guard.mjs\`.`,
+  `Trips on real loops, not steady work: the same command ${lg.sameCommandMax ?? 5}+ times with no file changed in between, the same edit ${lg.sameEditMax ?? 2}+ times, a change undone and redone ${lg.revertMax ?? 2}+ times, more than ${lg.fileEditBudget ?? 40} edits to one code file (workstation documents don't count), or ${lg.toolCallsMax ?? 400} tool calls in one session. Reset (human): \`node .workstation/bin/reset-guard.mjs\`.`,
   "",
 ].join("\n");
 

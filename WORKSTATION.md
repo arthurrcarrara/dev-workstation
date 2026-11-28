@@ -139,7 +139,19 @@ Rules go `draft` → `confirmed` → `locked`. A rule is locked once a recipe th
 
 ## Loop guard
 
-It blocks the next tool call when a session runs the same command more than 5 times, edits the same file more than 8 times, or exceeds 400 tool calls. The agent then records what it tried in a DEC and asks you. After you've looked: `node .workstation/bin/reset-guard.mjs`.
+It trips on **real loops, not steady work**:
+
+| Trips when the session… | Default |
+|---|---|
+| runs the same command again with no file changed in between | more than 5 times |
+| makes the exact same edit to a file again | more than 2 times |
+| undoes and redoes the same change (or flips a file between two versions) | more than 2 times |
+| edits one **code** file an unusual number of times | more than 40 edits |
+| uses its total tool-call budget | 400 calls |
+
+Edits to workstation documents (`.workstation/cards/`, `flows/`, `knowledge/`) never count toward the per-file budget: recording ten answers into `spec.md` one by one is normal work. Running tests after every change is normal too, because a file change resets the command count.
+
+When it trips, the agent records what it tried in a DEC and asks you. After you've looked: `node .workstation/bin/reset-guard.mjs`. The limits are in `policy.json` → `loopGuard`.
 
 ## Metrics for validating the process
 
@@ -176,5 +188,5 @@ It blocks the next tool call when a session runs the same command more than 5 ti
 install.mjs                     installer
 harness/workstation/            → <project>/.workstation/  (bin, hooks, profiles, templates, seed)
 harness/claude/                 → <project>/.claude/       (skills, agents, settings.hooks.json)
-tests/test-workstation.mjs      end-to-end: installs into a real temp project and exercises everything
+tests/test-workstation.mjs      end-to-end: installs into a real temp project and exercises everything (96 checks)
 ```

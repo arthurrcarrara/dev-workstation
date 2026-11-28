@@ -220,9 +220,33 @@ writeFileSync(W("cards", "CARD-2", "claims.md"), "```claims\nsrc/**\n```\n");
 expect("discover card can't write code even if claimed", 2, write(join(P, ".worktrees", "feature-discover-header", "src", "header", "Header.jsx")));
 expect("discover card writes its knowledge", 0, write(W("cards", "CARD-2", "plan.md")));
 
-// ---------- loop guard ----------
-const codes = Array.from({ length: 6 }, () => spawnSync("node", [W("hooks", "loop-guard.mjs")], { input: JSON.stringify({ session_id: "loop", cwd: P, tool_name: "Bash", tool_input: { command: "npm test" } }), env: { ...process.env, CLAUDE_PROJECT_DIR: P } }).status);
-check("loop guard blocks the 6th identical command", codes.slice(0, 5).every((c) => c === 0) && codes[5] === 2, codes.join(","));
+// ---------- loop guard: real loops trip it, steady work doesn't ----------
+const loop = (session, tool, toolInput) =>
+  spawnSync("node", [W("hooks", "loop-guard.mjs")], { input: JSON.stringify({ session_id: session, cwd: P, tool_name: tool, tool_input: toolInput }), env: { ...process.env, CLAUDE_PROJECT_DIR: P } }).status;
+const specPath = W("cards", "CARD-1", "spec.md");
+let codes = Array.from({ length: 12 }, (_, i) => loop("answers", "Edit", { file_path: specPath, old_string: `Q${i}: ?`, new_string: `Q${i}: answer ${i}` }));
+check("recording 12 answers into spec.md one by one is not a loop", codes.every((c) => c === 0), codes.join(","));
+codes = Array.from({ length: 50 }, (_, i) => loop("doc", "Edit", { file_path: W("knowledge", "rules", "billing.md"), old_string: `r${i}`, new_string: `R${i}` }));
+check("50 distinct edits to a knowledge document are not a loop", codes.every((c) => c === 0));
+codes = Array.from({ length: 3 }, () => loop("same", "Edit", { file_path: join(WT, "src", "a.js"), old_string: "a", new_string: "b" }));
+check("the same edit made 3 times trips the guard", codes[0] === 0 && codes[1] === 0 && codes[2] === 2, codes.join(","));
+codes = [["a", "b"], ["b", "a"], ["a", "b"], ["b", "a"]].map(([o, n]) => loop("flip", "Edit", { file_path: join(WT, "src", "a.js"), old_string: o, new_string: n }));
+check("undoing and redoing the same change trips the guard", codes.slice(0, 3).every((c) => c === 0) && codes[3] === 2, codes.join(","));
+codes = ["v1", "v2", "v1", "v2", "v1"].map((c) => loop("rewrite", "Write", { file_path: join(WT, "src", "b.js"), content: c }));
+check("flipping a file between two versions trips the guard", codes.slice(0, 3).every((c) => c === 0) && codes.includes(2), codes.join(","));
+codes = Array.from({ length: 6 }, () => loop("stuck", "Bash", { command: "npm test" }));
+check("the same command 6 times with no change in between trips the guard", codes.slice(0, 5).every((c) => c === 0) && codes[5] === 2, codes.join(","));
+codes = Array.from({ length: 10 }, (_, i) => [loop("tdd", "Edit", { file_path: join(WT, "src", "c.js"), old_string: `x${i}`, new_string: `y${i}` }), loop("tdd", "Bash", { command: "npm test" })]).flat();
+check("running tests after every change is not a loop", codes.every((c) => c === 0), codes.join(","));
+codes = Array.from({ length: 41 }, (_, i) => loop("thrash", "Edit", { file_path: join(WT, "src", "d.js"), old_string: `p${i}`, new_string: `q${i}` }));
+check("more than 40 edits to one code file trips the guard", codes.slice(0, 40).every((c) => c === 0) && codes[40] === 2, codes.at(-1));
+
+// A decision file named with a slug still blocks done while open.
+const spec1 = readFileSync(specPath, "utf8");
+writeFileSync(specPath, spec1.replace(/^decisions: .*$/m, "decisions: [DEC-009]"));
+writeFileSync(W("knowledge", "decisions", "open", "DEC-009-loop-guard-edits.md"), "# open");
+check("open DEC-009-<slug>.md blocks done", /DEC-009 is still open/.test(bin("check-card", ["CARD-1", "--done"]).stdout));
+writeFileSync(specPath, spec1);
 
 check("project still has nothing visible to git", git(["status", "--porcelain"]).stdout.trim() === "", git(["status", "--porcelain"]).stdout);
 rmSync(tmp, { recursive: true, force: true });

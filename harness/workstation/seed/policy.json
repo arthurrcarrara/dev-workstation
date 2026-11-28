@@ -276,9 +276,17 @@
     "allowPush": false
   },
   "loopGuard": {
+    "$comment": "Trips on real loops, not steady work: the same command repeated with no file changed in between, the same edit made again, a change undone and redone, an unusual number of edits to one code file, or the session's total budget. Edits to workstation documents (cards, recipes, knowledge) never count toward fileEditBudget.",
     "sameCommandMax": 5,
-    "sameFileEditMax": 8,
+    "sameEditMax": 2,
+    "revertMax": 2,
+    "fileEditBudget": 40,
     "toolCallsMax": 400,
+    "budgetExempt": [
+      ".workstation/cards/**",
+      ".workstation/flows/**",
+      ".workstation/knowledge/**"
+    ],
     "message": "Loop guard: you are repeating yourself. Stop retrying. Write what you tried and what failed to .workstation/knowledge/decisions/open/DEC-<next>.md, then ask the human how to proceed."
   }
 }

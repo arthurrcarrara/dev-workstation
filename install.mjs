@@ -122,7 +122,15 @@ if (knowledge === "created") {
   git(W, ...(hasIdentity ? [] : ["-c", "user.name=workstation", "-c", "user.email=workstation@localhost"]), "commit", "-q", "-m", "Workstation installed");
 }
 
-// 6. Is it invisible to the project?
+// 6. Policy older than the harness? Tell the human which settings are new (never edited for them).
+const seedPolicy = JSON.parse(readFileSync(join(H, "workstation", "seed", "policy.json"), "utf8"));
+const projPolicy = JSON.parse(readFileSync(join(W, "policy.json"), "utf8"));
+const newKeys = Object.keys(seedPolicy.loopGuard).filter((k) => !k.startsWith("$") && !(k in (projPolicy.loopGuard || {})));
+const policyNote = newKeys.length
+  ? `\n  NOTE: your .workstation/policy.json predates this harness. New loopGuard settings use defaults: ${newKeys.join(", ")}.\n        To pin them, copy the "loopGuard" block from ${join(H, "workstation", "seed", "policy.json")} (then run gen-index).`
+  : "";
+
+// 7. Is it invisible to the project?
 const leak = isRepo ? git(dst, "status", "--porcelain", "--", ".workstation", ".claude", ".worktrees").stdout.trim() : "";
 
 console.log(`Workstation installed into ${dst} (profile: ${profile})
@@ -130,7 +138,7 @@ console.log(`Workstation installed into ${dst} (profile: ${profile})
   seeded: ${report.seeded.length ? report.seeded.join(", ") : "nothing (kept the project's own policy, config and knowledge)"}
   hooks: ${merged} merged into .claude/settings.local.json
   knowledge repo: ${knowledge} at .workstation/ (branch main = stable knowledge)
-  ${isRepo ? `project git: ${excluded} paths added to .git/info/exclude; ${leak ? "WARNING, visible to git:\n" + leak : "nothing visible to git"}` : "project is not a git repo: no exclude written"}
+  ${policyNote ? policyNote.trim() + "\n  " : ""}${isRepo ? `project git: ${excluded} paths added to .git/info/exclude; ${leak ? "WARNING, visible to git:\n" + leak : "nothing visible to git"}` : "project is not a git repo: no exclude written"}
 Next:
   1. Set sensor and proof commands in .workstation/config.json
   2. Start Claude Code in ${dst}
