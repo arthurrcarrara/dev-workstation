@@ -30,7 +30,7 @@ All of it is listed in the project's `.git/info/exclude`: the project's local ig
 ```bash
 node install.mjs ../my-project                    # from this repo
 ```
-Re-running it upgrades the harness and never touches the project's policy, config or knowledge. Then set the project's commands in `.workstation/config.json`:
+Re-running it upgrades the harness and never touches the project's policy, config or knowledge. If your policy is older than the harness, the installer says so; `--reset-policy` adopts the current default and keeps yours as `policy.json.bak`. Then set the project's commands in `.workstation/config.json`:
 
 ```json
 {
@@ -53,7 +53,7 @@ To remove it: delete `.workstation/`, `.worktrees/` (after `git worktree prune`)
 3. **The pipeline runs** (below). Code is written only in your branch's checkout, within the card's claims.
 4. **Everything is committed locally.** Code goes on your branch; knowledge goes on the knowledge repo's same-named branch. `pr.md` holds a PR description.
 5. **You review and push.** Agents never push, never open PRs, never write to GitHub.
-6. **After the code is merged,** `node .workstation/bin/merge-knowledge.mjs feature/invoice-export` moves the card's knowledge into stable knowledge (the knowledge repo's `main`). If the code was abandoned, `--discard` drops it.
+6. **After the code is merged,** `! node .workstation/bin/merge-knowledge.mjs feature/invoice-export` moves the card's knowledge into stable knowledge (the knowledge repo's `main`). If the code was abandoned, `--discard` drops it. A `discover` card has no code, so its knowledge can be merged as soon as it's done. The console's Next panel shows whichever applies.
 
 So stable knowledge only ever describes code that actually shipped. One card is active per project at a time.
 
@@ -131,8 +131,8 @@ Rules go `draft` → `confirmed` → `locked`. A rule is locked once a recipe th
 `.workstation/INDEX.md` lists every rule; it's generated from `policy.json`, so the two can't drift apart. In short:
 - **Harness:** hooks, scripts, profiles, templates, policy, config, `.claude` files and git internals. Humans only.
 - **Generated files:** `INDEX.md`, `FLOW.md` and graphs. Written only by scripts.
-- **Shared knowledge:** the brief and the architecture docs. Changed only by doc-sync.
-- **Decisions and debt:** decisions are open to anyone; ADRs are append-only; debt is created by cards and its status updated by doc-sync.
+- **Shared knowledge:** the brief, architecture docs and debt. A card updates them directly on its own knowledge branch, and you review them when you merge that branch, so there's no separate doc-sync step.
+- **Decisions:** open ones (DEC) are open to anyone; accepted ones (ADR) are append-only.
 - **Cards:** each card's folder is written only by that card; its log only by scripts.
 - **Business rules:** written by cards or `rule-extractor`.
 - **Code:** only in the checkout of the active card's branch, and only within its claims. Discover cards write none.
@@ -145,9 +145,13 @@ Rules go `draft` → `confirmed` → `locked`. A rule is locked once a recipe th
 - **Always human-only:** `--no-verify`, `git -c core.hooksPath=…`, git config changes, `clean`, `filter-branch`, `update-ref`, `reflog`, `gc`, deleting or renaming protected branches, and `worktree remove --force`.
 - **The knowledge repo follows the same rules.** A card commits knowledge only on its same-named branch; its `main` changes only through `merge-knowledge.mjs`.
 
+## Shell commands
+
+The shell guard applies the same rules to commands that write files: redirects (`>`, `>>`), `tee`, `mv`, `cp`, `ln`, `rm`, `touch`, `truncate`, `sed -i`. Text inside quotes and heredoc bodies is never read as shell syntax, so a commit message containing `<noreply@…>` or `a > b` is just text.
+
 ## Roles
 
-`session` (default), `card:<ID>` (the active card), `rule-extractor`, `recipe-extractor` and `doc-sync`. Agents may only enter a card from `session` and return to `session`. Everything else is set by you: `! node .workstation/bin/set-role.mjs <role>`. Resetting the loop guard and merging knowledge are also yours.
+`session` (default), `card:<ID>` (the active card), `rule-extractor`, `recipe-extractor` and `doc-sync`. Agents may enter a card from `session`, and return to `session` from any role. Taking any other role is yours: `! node .workstation/bin/set-role.mjs <role>`. Resetting the loop guard and merging knowledge are also yours.
 
 ## Loop guard
 
@@ -201,5 +205,5 @@ When it trips, the agent records what it tried in a DEC and asks you. After you'
 install.mjs                     installer
 harness/workstation/            → <project>/.workstation/  (bin, hooks, profiles, templates, seed)
 harness/claude/                 → <project>/.claude/       (skills, agents, settings.hooks.json)
-tests/test-workstation.mjs      end-to-end: installs into a real temp project and exercises everything (104 checks)
+tests/test-workstation.mjs      end-to-end: installs into a real temp project and exercises everything (117 checks)
 ```

@@ -69,7 +69,7 @@ Log `stage name=plan`.
   - **modernize:** the first tasks write characterization tests that pass on the *current* code, before any change.
   - **keeps:** the first tasks are `/prove-recipe <id>` for every `keeps` recipe. They must pass on the current code, before any change (this is the `lock-behavior` phase, and it's required whenever `keeps:` is non-empty).
   - **new:** for each recipe, a task writes its proof test and runs `node .workstation/bin/prove.mjs <id> --expect-fail` (it must fail first); the implementation tasks come after; a final task per recipe runs `node .workstation/bin/prove.mjs <id>` to lock it.
-  - **discover:** no code. Tasks produce knowledge: business rules in `.workstation/knowledge/rules/` (each with its source: `file:line @commit`, a spec, or a stakeholder), recipes via `/extract-recipes`, the brief's proposed changes in `doc-changes.md`, and open questions as DECs. Done checks are scripts like `node .workstation/bin/check-recipes.mjs <flow>`.
+  - **discover:** no code. Tasks produce knowledge: business rules in `.workstation/knowledge/rules/` (each with its source: `file:line @commit`, a spec, or a stakeholder), recipes via `/extract-recipes`, updates to the brief and architecture (directly, on the card's knowledge branch), and open questions as DECs. Done checks are scripts like `node .workstation/bin/check-recipes.mjs <flow>`.
 - **Claims** (`claims.md`): code paths relative to the card's checkout: the minimal set of globs from the exploration, plus where its proof tests go. Narrow beats broad. Discover cards have no claims.
 
 Run `node .workstation/bin/check-card.mjs <ID>` until it passes.
@@ -100,7 +100,7 @@ Log `stage name=review`. Delegate to **card-reviewer**. Log `review mustFix=<N> 
 ## 7. Close
 
 Log `stage name=close`.
-- Shared knowledge this card affects (`.workstation/knowledge/brief.md`, `.workstation/knowledge/architecture/`, existing DEBT/ADR status): write the proposed changes in `.workstation/cards/<ID>/doc-changes.md`. You cannot and should not edit them; doc-sync applies them later.
+- Shared knowledge this card affects: update `.workstation/knowledge/brief.md`, `.workstation/knowledge/architecture/` and the status of existing DEBT files **directly**, on the card's knowledge branch. The human reviews them when they merge the card's knowledge, so there's no separate doc-sync step. ADRs stay append-only: write a new one rather than editing an old one.
 - Decisions made during the card that someone will look for later: create an ADR (new file, `.workstation/knowledge/decisions/adr/`).
 - Run `node .workstation/bin/gen-flows.mjs`, then `node .workstation/bin/check-card.mjs <ID> --done`. It must pass: every recipe and keeps is locked, and no linked decision is open. That's intended.
 - Commit locally, twice:
@@ -113,7 +113,8 @@ Log `stage name=close`.
 
 **Everything stays local.** Don't push, open PRs or write to GitHub: that's the human's, and the hooks block it. End by telling the human:
 - the branch and checkout are committed and ready to review and push, with `pr.md` as the description
-- after the code is merged, they run `node .workstation/bin/merge-knowledge.mjs <branch>` to move this card's knowledge into stable knowledge (or `--discard` if the code was abandoned)
+- after the code is merged, they run `node .workstation/bin/merge-knowledge.mjs <branch>` to move this card's knowledge into stable knowledge (or `--discard` if the code was abandoned). **A discover card has no code, so its knowledge can be merged right away.**
+- Regenerate the console: its "Next" panel shows them exactly these steps.
 
 ## If something goes wrong
 

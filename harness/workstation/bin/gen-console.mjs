@@ -109,9 +109,22 @@ try { metrics = JSON.parse(metricsRun.stdout || "[]"); } catch {}
 // ---------- next steps ----------
 const steps = [];
 const msg = (label, text, kind = "message") => ({ label, text, kind });
+const kExists = (b) => !!git(w.dir, "rev-parse", "--verify", "--quiet", `refs/heads/${b}`);
+const kDirty = !!git(w.dir, "status", "--porcelain");
+// Knowledge not yet in stable: commits on the branch that main lacks, or uncommitted work on it.
+const kPending = (b) => Number(git(w.dir, "rev-list", "--count", `main..${b}`) || 0) > 0 || (kBranch === b && kDirty);
+// A closed card whose knowledge isn't in stable yet: say exactly what's left.
+const finishSteps = (c) => {
+  if (!c.fm.branch || !kExists(c.fm.branch) || !kPending(c.fm.branch)) return [];
+  if (c.fm.type === "discover") {
+    return [{ title: `${c.id} (discover) is done: merge its knowledge`, body: "It changed no code, so there's nothing to push. Review its knowledge (rules, recipes, brief, decisions) and merge it into stable knowledge now.", actions: [msg("In the session", `! node .workstation/bin/merge-knowledge.mjs ${c.fm.branch}`, "terminal"), msg("Or discard it", `! node .workstation/bin/merge-knowledge.mjs ${c.fm.branch} --discard`, "terminal")] }];
+  }
+  return [{ title: `${c.id} is done and committed locally`, body: `Review the branch ${c.fm.branch}${c.checkout ? ` at ${c.checkout}` : ""}, push it and open the PR with pr.md as its description. After the code is merged, merge the card's knowledge.`, actions: [msg("Push (terminal)", `git -C ${c.checkout || root} push -u origin ${c.fm.branch}`, "terminal"), ...(c.docs.pr ? [msg("PR description", c.docs.pr, "text")] : []), msg("After the code is merged", `! node .workstation/bin/merge-knowledge.mjs ${c.fm.branch}`, "terminal")] }];
+};
 if (!cards.length) {
   steps.push({ title: "Start the first card", body: "Create a feature branch from your stable version, then start a card in the session.", actions: [msg("In a terminal", "git branch feature/<name> <stable-version>", "terminal"), msg("In the session", '/work-card new "<what you want to build>"')] });
 } else if (!active) {
+  for (const c of cards.filter((c) => c.status === "done")) steps.push(...finishSteps(c));
   const open = cards.filter((c) => !["done", "aborted"].includes(c.status));
   steps.push({ title: open.length ? "No active card" : "All cards are closed", body: open.length ? "Resume an open card, or start a new one." : "Start the next card when you're ready.", actions: [...open.map((c) => msg(`Resume ${c.id}`, `/work-card ${c.id}`)), msg("New card", '/work-card new "<what you want to build>"')] });
 } else {
@@ -130,7 +143,7 @@ if (!cards.length) {
   if (intake.status !== 0) {
     steps.push({ title: `${c.id}: the spec isn't ready`, body: "Intake is still open. Answer the session's questions; it records them in the spec.", list: problems(intake), actions: [msg("In the session", `/work-card ${c.id}`)] });
   } else if (c.status === "done") {
-    steps.push({ title: `${c.id} is done and committed locally`, body: `Review the branch ${c.fm.branch}${c.checkout ? ` at ${c.checkout}` : ""}, push it, and open the PR with pr.md as its description. After the code is merged, merge the card's knowledge.`, actions: [msg("Push (terminal)", `git -C ${c.checkout || root} push -u origin ${c.fm.branch}`, "terminal"), ...(c.docs.pr ? [msg("PR description", c.docs.pr, "text")] : []), msg("After merge (terminal)", `node .workstation/bin/merge-knowledge.mjs ${c.fm.branch}`, "terminal")] });
+    steps.push(...finishSteps(c));
   } else if (ready.status === 0 && !c.planApproved) {
     steps.push({ title: `${c.id}: approve the plan`, body: "Phases, tasks and claims are ready. Review them below, then approve or ask for changes.", plan: c.id, actions: [msg("Approve", `Plan for ${c.id} approved. Go ahead and build.`)] });
   } else if (ready.status !== 0) {

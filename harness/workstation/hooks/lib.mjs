@@ -287,6 +287,109 @@ export function judgeWrite(root, absPath, isEditFn, extra = () => null) {
   return { reason: checkWrite(root, policy, role, t.rel, isEdit) || extra(t, role) || gitReason, t, role };
 }
 
+// ---------- shell parsing (for the bash guard) ----------
+// Masks quoted strings and heredoc bodies so that characters inside them (>, <, ;, |, &&,
+// script names) are never read as shell syntax. The masked string has the same length as the
+// command, so positions found in it map back to the original.
+export function maskShell(cmd) {
+  const out = cmd.split("");
+  let i = 0;
+  const heredocs = [];
+  while (i < cmd.length) {
+    const c = cmd[i];
+    if (c === "\\" && i + 1 < cmd.length) {
+      out[i + 1] = "_";
+      i += 2;
+    } else if (c === "'") {
+      let j = i + 1;
+      while (j < cmd.length && cmd[j] !== "'") out[j++] = "_";
+      i = j + 1;
+    } else if (c === '"') {
+      let j = i + 1;
+      while (j < cmd.length && cmd[j] !== '"') {
+        if (cmd[j] === "\\" && j + 1 < cmd.length) out[j++] = "_";
+        out[j++] = "_";
+      }
+      i = j + 1;
+    } else if (c === "<" && cmd[i + 1] === "<" && cmd[i + 2] !== "<") {
+      const m = cmd.slice(i).match(/^<<-?\s*(['"]?)([\w.-]+)\1/);
+      if (m) {
+        heredocs.push(m[2]);
+        for (let k = i; k < i + m[0].length; k++) out[k] = "_";
+        i += m[0].length;
+      } else i += 2;
+    } else if (c === "\n" && heredocs.length) {
+      // Body of pending heredocs: mask everything (newlines too) up to each delimiter line.
+      let j = i + 1;
+      while (heredocs.length && j <= cmd.length) {
+        const end = cmd.indexOf("\n", j);
+        const line = cmd.slice(j, end === -1 ? cmd.length : end);
+        for (let k = i; k < (end === -1 ? cmd.length : end); k++) out[k] = "_";
+        if (line.trim() === heredocs[0]) heredocs.shift();
+        i = end === -1 ? cmd.length : end;
+        j = i + 1;
+      }
+    } else i++;
+  }
+  return out.join("");
+}
+
+// Split a command into simple commands (on && || ; | and newlines outside quotes), each with
+// its original text and its masked text.
+export function shellSegments(cmd) {
+  const masked = maskShell(cmd);
+  const segs = [];
+  let start = 0;
+  const re = /&&|\|\||;|\||\n/g;
+  let m;
+  while ((m = re.exec(masked))) {
+    segs.push([start, m.index]);
+    start = m.index + m[0].length;
+  }
+  segs.push([start, cmd.length]);
+  return segs
+    .map(([a, b]) => ({ text: cmd.slice(a, b), masked: masked.slice(a, b) }))
+    .filter((s) => s.masked.trim());
+}
+
+// Output redirect targets (> >> &> 2>) outside quotes. Quoted targets are unquoted.
+export function shellRedirects(cmd) {
+  const masked = maskShell(cmd);
+  const targets = [];
+  const re = /(?:^|[^<>&\d-])(\d?>>?|&>>?)(?!&)/g;
+  let m;
+  while ((m = re.exec(masked))) {
+    let i = m.index + m[0].length;
+    while (cmd[i] === " " || cmd[i] === "\t") i++;
+    let t = "";
+    if (cmd[i] === '"' || cmd[i] === "'") {
+      const q = cmd[i];
+      const end = cmd.indexOf(q, i + 1);
+      t = cmd.slice(i + 1, end === -1 ? cmd.length : end);
+    } else {
+      while (i < cmd.length && !/[\s;&|<>]/.test(cmd[i])) t += cmd[i++];
+    }
+    if (t) targets.push(t);
+  }
+  return targets;
+}
+
+// Words of a simple command (quotes removed), with redirects and leading env assignments dropped.
+export function shellWords(seg) {
+  let text = "";
+  const re = /(\d?>>?|&>>?)\s*(?:"[^"]*"|'[^']*'|[^\s;&|<>]+)/g;
+  let last = 0;
+  let m;
+  while ((m = re.exec(seg.masked))) {
+    text += seg.text.slice(last, m.index) + " ".repeat(m[0].length);
+    last = m.index + m[0].length;
+  }
+  text += seg.text.slice(last);
+  const words = (text.match(/"(?:\\.|[^"])*"|'[^']*'|[^\s]+/g) || []).map((t) => t.replace(/^(["'])([\s\S]*)\1$/, "$2"));
+  while (words.length && (/^\w+=/.test(words[0]) || words[0] === "sudo" || words[0] === "command")) words.shift();
+  return words;
+}
+
 // ---------- recipes (observable behavior of any interface) ----------
 export const RECIPE_KINDS = ["happy", "edge", "error", "empty", "loading", "permission"];
 export const RECIPE_STATUSES = ["draft", "confirmed", "locked"];

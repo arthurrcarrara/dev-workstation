@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Install (or upgrade) the workstation into a project, locally only.
-//   node install.mjs <project-dir> [--profile generic]
+//   node install.mjs <project-dir> [--profile generic] [--reset-policy]
+//   --reset-policy replaces the project's policy.json with the current default (backup kept).
 //
 // Everything lands inside the project but is never committed to it:
 //   .workstation/   harness copy + workstation data, as its own local git repo (knowledge)
@@ -19,6 +20,7 @@ const src = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 const target = args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--profile");
 const profile = args.includes("--profile") ? args[args.indexOf("--profile") + 1] : "generic";
+const resetPolicy = args.includes("--reset-policy");
 const fail = (m) => {
   console.error(m);
   process.exit(1);
@@ -61,6 +63,11 @@ const seed = (from, to) => {
   copyFileSync(from, to);
   report.seeded.push(relative(dst, to));
 };
+if (resetPolicy && existsSync(join(W, "policy.json"))) {
+  copyFileSync(join(W, "policy.json"), join(W, "policy.json.bak"));
+  copyFileSync(join(H, "workstation", "seed", "policy.json"), join(W, "policy.json"));
+  report.seeded.push(".workstation/policy.json (reset; previous saved as policy.json.bak)");
+}
 seed(join(H, "workstation", "seed", "policy.json"), join(W, "policy.json"));
 seed(join(H, "workstation", "seed", "gitignore"), join(W, ".gitignore"));
 if (!existsSync(join(W, "config.json"))) {
@@ -126,8 +133,9 @@ if (knowledge === "created") {
 const seedPolicy = JSON.parse(readFileSync(join(H, "workstation", "seed", "policy.json"), "utf8"));
 const projPolicy = JSON.parse(readFileSync(join(W, "policy.json"), "utf8"));
 const newKeys = Object.keys(seedPolicy.loopGuard).filter((k) => !k.startsWith("$") && !(k in (projPolicy.loopGuard || {})));
-const policyNote = newKeys.length
-  ? `\n  NOTE: your .workstation/policy.json predates this harness. New loopGuard settings use defaults: ${newKeys.join(", ")}.\n        To pin them, copy the "loopGuard" block from ${join(H, "workstation", "seed", "policy.json")} (then run gen-index).`
+const rulesDiffer = JSON.stringify(seedPolicy.rules) !== JSON.stringify(projPolicy.rules);
+const policyNote = rulesDiffer || newKeys.length
+  ? `\n  NOTE: your .workstation/policy.json differs from this harness's default${newKeys.length ? ` (new loopGuard settings use defaults: ${newKeys.join(", ")})` : ""}${rulesDiffer ? " and its rules are older or customized" : ""}.\n        To adopt the default, re-run with --reset-policy (your current one is kept as policy.json.bak).`
   : "";
 
 // 7. Is it invisible to the project?

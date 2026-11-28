@@ -129,23 +129,27 @@
     },
     {
       "path": ".workstation/knowledge/brief.md",
-      "kind": "sync-only",
-      "description": "What Claude reads first about this project. Changed only by doc-sync.",
+      "kind": "knowledge",
+      "description": "What Claude reads first about this project. A card updates it on its own knowledge branch; you review it when you merge that branch (merge-knowledge.mjs).",
       "create": [
+        "card:*",
         "doc-sync"
       ],
       "edit": [
+        "card:*",
         "doc-sync"
       ]
     },
     {
       "path": ".workstation/knowledge/architecture/**",
-      "kind": "sync-only",
-      "description": "Living architecture overview. Changed only by doc-sync.",
+      "kind": "knowledge",
+      "description": "Living architecture overview. A card updates it on its own knowledge branch; you review it when you merge that branch.",
       "create": [
+        "card:*",
         "doc-sync"
       ],
       "edit": [
+        "card:*",
         "doc-sync"
       ]
     },
@@ -185,13 +189,14 @@
     },
     {
       "path": ".workstation/knowledge/debt/**",
-      "kind": "append-only",
-      "description": "Tech debt (DEBT-xxx), one file each. Cards create; only doc-sync updates status.",
+      "kind": "knowledge",
+      "description": "Tech debt (DEBT-xxx), one file each. Cards create and update them on their own knowledge branch; you review them when you merge it.",
       "create": [
         "card:*",
         "doc-sync"
       ],
       "edit": [
+        "card:*",
         "doc-sync"
       ]
     },

@@ -116,14 +116,27 @@ expect("card creates an ADR", 0, write(W("knowledge", "decisions", "adr", "ADR-0
 expect("card creates debt", 0, write(W("knowledge", "debt", "DEBT-001.md")));
 expect("card records business rules", 0, write(W("knowledge", "rules", "billing.md")));
 writeFileSync(W("knowledge", "debt", "DEBT-001.md"), "x");
-expect("card can't edit existing debt", 2, edit(W("knowledge", "debt", "DEBT-001.md"), "x", "y"));
+expect("card updates existing debt on its own branch", 0, edit(W("knowledge", "debt", "DEBT-001.md"), "x", "y"));
 expect("card commits code on its branch", 0, bash("git commit -m x", WT));
 expect("card commits knowledge on its mirrored branch", 0, bash(`git -C ${W()} commit -m x`));
+// Quoted text and heredoc bodies are never shell syntax.
+expect("commit message with <noreply@...> is not a redirect", 0, bash('git commit -m "CARD-1: x" -m "Co-Authored-By: Claude <noreply@anthropic.com>"', WT));
+expect("> inside quotes is not a redirect", 0, bash('echo "a > .workstation/policy.json"', WT));
+expect("script names inside quotes aren't commands", 0, bash('git commit -m "ran set-role.mjs doc-sync and reset-guard.mjs"', WT));
+expect("heredoc body is not parsed as commands", 0, bash(`cat > ${join(tmp, "notes.txt")} <<'EOF'\nline > .workstation/policy.json\nrm .workstation/policy.json\nEOF`, WT));
+expect("a quoted redirect target is still checked", 2, bash('echo x > "src/header/Header.jsx"', WT));
+expect("a heredoc into a protected file is still blocked", 2, bash(`cat > ${W("policy.json")} <<EOF\n{}\nEOF`, WT));
+expect("card updates the brief on its own branch", 0, write(W("knowledge", "brief.md")));
+expect("card updates architecture on its own branch", 0, write(W("knowledge", "architecture", "overview.md")));
 expect("card can't push", 2, bash("git push origin feature/loyalty", WT));
 expect("card can't open PRs", 2, bash("gh pr create --title x --body y"));
 expect("gh reads are fine", 0, bash("gh pr list && gh api repos/o/r"));
 expect("card can't switch roles", 2, bash("node .workstation/bin/set-role.mjs doc-sync"));
 expect("card may return to session", 0, bash("node .workstation/bin/set-role.mjs session"));
+bin("set-role", ["rule-extractor"]);
+expect("any role may return to session", 0, bash("node .workstation/bin/set-role.mjs session"));
+expect("but not take another role", 2, bash("node .workstation/bin/set-role.mjs doc-sync"));
+bin("set-role", ["card", "CARD-1"]);
 expect("agents can't reset the loop guard", 2, bash("node .workstation/bin/reset-guard.mjs"));
 expect("agents can't merge knowledge", 2, bash("node .workstation/bin/merge-knowledge.mjs feature/loyalty"));
 expect("no --no-verify", 2, bash("git commit --no-verify -m x", WT));
@@ -233,6 +246,14 @@ check("discover card starts", r.status === 0, r.stderr);
 writeFileSync(W("cards", "CARD-2", "claims.md"), "```claims\nsrc/**\n```\n");
 expect("discover card can't write code even if claimed", 2, write(join(P, ".worktrees", "feature-discover-header", "src", "header", "Header.jsx")));
 expect("discover card writes its knowledge", 0, write(W("cards", "CARD-2", "plan.md")));
+
+bin("card-log", ["CARD-2", "done"]);
+bin("set-role", ["session"]);
+bin("gen-console");
+check("console tells you to merge a finished discover card's knowledge", /CARD-2 \(discover\) is done: merge its knowledge/.test(readFileSync(W("state", "console.html"), "utf8")));
+check("installer flags an older or customized policy", (() => { const pol = JSON.parse(readFileSync(W("policy.json"), "utf8")); pol.rules[0].description = "custom"; writeFileSync(W("policy.json"), JSON.stringify(pol)); const o = sh("node", [join(WS, "install.mjs"), P], WS).stdout; return /--reset-policy/.test(o); })());
+r = sh("node", [join(WS, "install.mjs"), P, "--reset-policy"], WS);
+check("--reset-policy adopts the default and keeps a backup", r.status === 0 && existsSync(W("policy.json.bak")) && JSON.parse(readFileSync(W("policy.json"), "utf8")).rules[0].description !== "custom", r.stdout + r.stderr);
 
 // ---------- loop guard: real loops trip it, steady work doesn't ----------
 const loop = (session, tool, toolInput) =>
