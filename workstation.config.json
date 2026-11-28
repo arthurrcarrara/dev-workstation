@@ -1,0 +1,5 @@
+{
+  "$comment": "Per-project integration. install.mjs writes this into a linked project. 'profile' picks profiles/<name>/profile.json; 'sensors' overrides profile sensor commands for this project.",
+  "profile": "generic",
+  "sensors": {}
+}

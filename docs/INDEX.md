@@ -8,6 +8,9 @@
 | `.workstation/**` | harness | — | — | Policy, active role and guard state. Changed only by scripts or humans. |
 | `.claude/hooks/**` | harness | — | — | Hook scripts. Agents cannot weaken their own harness. |
 | `.claude/settings.json` | harness | — | — | Hook registration. Agents cannot weaken their own harness. |
+| `profiles/**` | harness | — | — | Stack profiles (phases, sensors, rules). Changed by humans only. |
+| `workstation.config.json` | harness | — | — | Project integration config (profile, sensor overrides). Changed by humans only. |
+| `.github/workflows/**` | harness | — | — | CI pipelines are sensors. Agents cannot weaken them. |
 | `docs/INDEX.md` | generated | — | — | Generated from .workstation/policy.json. Never hand-edited. |
 | `knowledge/generated/**` | generated | — | — | Graphify output, component inventory. Rebuilt by scripts, never hand-edited. |
 | `**/_TEMPLATE*` | human | — | — | Templates. Changed by humans only. |

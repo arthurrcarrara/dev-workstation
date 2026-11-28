@@ -1,6 +1,12 @@
 # Plan: CARD-000
 
 ## Phases
-1. <phase from catalog>: why it applies
+List phase ids from the project's profile (profiles/<profile>/profile.json).
+The card type's required phases must all appear.
+
+- understand: ...
+- implement: ...
+- verify: ...
+
 ## Exploration summary
-What exists, which design-system components are reused.
+What exists, what is reused, what is risky.

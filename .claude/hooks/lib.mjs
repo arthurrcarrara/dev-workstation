@@ -84,6 +84,36 @@ export function readClaims(root, cardId) {
     .filter((l) => l && !l.startsWith("#"));
 }
 
+// Project config + profile. Project sensor overrides win over profile sensors.
+export function loadProject(root) {
+  const cfgFile = join(root, "workstation.config.json");
+  const cfg = existsSync(cfgFile) ? JSON.parse(readFileSync(cfgFile, "utf8")) : { profile: "generic", sensors: {} };
+  const profFile = join(root, "profiles", cfg.profile, "profile.json");
+  if (!existsSync(profFile)) throw new Error(`Profile '${cfg.profile}' not found at profiles/${cfg.profile}/profile.json`);
+  const profile = JSON.parse(readFileSync(profFile, "utf8"));
+  return { cfg, profile, sensors: { ...profile.sensors, ...(cfg.sensors || {}) } };
+}
+
+// Minimal front matter reader for cards/<ID>/spec.md (key: value, key: [a, b]).
+export function readFrontMatter(file) {
+  if (!existsSync(file)) return null;
+  const m = readFileSync(file, "utf8").match(/^---\n([\s\S]*?)\n---/);
+  if (!m) return {};
+  const out = {};
+  for (const line of m[1].split("\n")) {
+    const kv = line.match(/^(\w+):\s*(.*)$/);
+    if (!kv) continue;
+    let v = kv[2].trim();
+    if (v.startsWith("[")) v = v.slice(1, -1).split(",").map((s) => s.trim()).filter(Boolean);
+    out[kv[1]] = v;
+  }
+  return out;
+}
+
+export function cardType(root, cardId) {
+  return readFrontMatter(join(root, "cards", cardId, "spec.md"))?.type;
+}
+
 export function deny(reason) {
   // Exit code 2 blocks the tool call; stderr is shown to Claude.
   process.stderr.write(reason + "\n");

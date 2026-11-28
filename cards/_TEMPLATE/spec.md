@@ -1,10 +1,15 @@
-# CARD-000: <feature>
+---
+type: maintain | modernize | new
+status: draft
+decisions: []
+---
+# CARD-000: <title>
 
 ## Goal (one sentence, user-facing)
-## Legacy rules covered
-R-<domain>-001, ...
+
+## Behavior to keep (modernize) / Bug (maintain) / Need (new)
+
 ## Acceptance criteria
 - [ ] ...
+
 ## Out of scope
-## Linked decisions (must all be resolved before Done)
-DEC-xxx
