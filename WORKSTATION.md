@@ -13,7 +13,9 @@ Everything is enforced by hooks and scripts, not by asking the agent nicely.
 .claude/hooks/bash-guard.mjs      same policy for shell writes; guards role switching and guard reset
 .claude/hooks/loop-guard.mjs      circuit breaker: repeated commands, file thrashing, call budget
 .claude/skills/work-card/         /work-card: runs one card through the whole pipeline
-.claude/agents/                   card-explorer (haiku), card-builder (sonnet), card-reviewer (opus)
+.claude/skills/extract-recipes/   /extract-recipes: existing code -> reviewed UX recipes
+.claude/skills/prove-recipe/      /prove-recipe: one recipe -> test -> locked
+.claude/agents/                   card-explorer (haiku), card-builder (sonnet), card-reviewer (opus), recipe-reviewer (opus)
 profiles/generic/                 stack-agnostic phases, card types, sensors, rules
 profiles/_TEMPLATE/               start here for a stack profile (react-frontend, node-backend...)
 workstation.config.json           per-project: which profile, sensor command overrides
@@ -25,7 +27,8 @@ knowledge/
   debt/            tech debt register, DEBT-xxx                 (cards create, doc-sync updates)
   architecture/    living overview                              (doc-sync only)
   generated/       graph and inventories                        (scripts only)
-cards/_TEMPLATE/   spec (with type), plan (phases), tasks, claims, doc-changes
+cards/_TEMPLATE/   spec (type, recipes, keeps), plan (phases), tasks, claims, doc-changes
+flows/<flow>/      UX recipes (NN-slug.recipe.md) + generated FLOW.md; template in flows/_TEMPLATE/
 scripts/
   install.mjs      integrate the workstation into a project
   new-card.mjs     scaffold a card from the template
@@ -33,11 +36,15 @@ scripts/
   check-card.mjs   definition of ready (--intake: spec only) / done for a card
   card-log.mjs     record a pipeline event in cards/<ID>/log.jsonl
   card-report.mjs  pilot metrics across cards
+  check-recipes.mjs  validate recipe structure, lifecycle, proofs
+  confirm-recipe.mjs draft -> confirmed (checks open decisions and evidence)
+  prove.mjs        run a recipe's proof test; confirmed -> locked only if it passes
+  gen-flows.mjs    regenerate flows/*/FLOW.md (--check for CI)
   run-sensors.mjs  run the project's test/lint/typecheck/build commands
   gen-index.mjs    regenerate docs/INDEX.md (--check for CI)
   reset-guard.mjs  clear loop-guard counters
-  test-hooks.mjs        49 boundary, shell, role and loop checks
-  test-integration.mjs  29 install / card / sensor / metrics checks
+  test-hooks.mjs        62 boundary, shell, role, recipe and loop checks
+  test-integration.mjs  50 install / card / sensor / metrics / recipe checks
 ```
 
 Requires Node 18+. No dependencies.
@@ -102,10 +109,69 @@ node scripts/card-report.mjs
 ```
 Per card: hours, review rounds, whether the first review was clean, must-fix count, human interventions, loop trips, sensor failures, decisions and debt created. These are the numbers that tell you whether the process works.
 
+## UX recipes
+
+A user flow is split into **recipes**, one per user-visible state change:
+
+- **Given:** a starting state (including mocked API responses)
+- **When:** exactly one user action
+- **Then:** 1 to 5 observable assertions
+
+Proving every recipe proves the flow.
+
+```
+flows/checkout/01-open-cart.recipe.md
+flows/checkout/03-pay.recipe.md
+flows/checkout/03a-card-declined.recipe.md   # variant: same step, letter suffix
+flows/checkout/FLOW.md                       # generated index
+```
+
+**Lifecycle:** `draft` → `confirmed` → `locked`.
+- **Confirmed:** checked against the code (Evidence) or agreed spec, with no open decisions. Done by `confirm-recipe.mjs`.
+- **Locked:** a proof test passes. Done by `prove.mjs`.
+- Agents can't write `confirmed` or `locked` by hand; the hook blocks it.
+- A locked recipe can only be changed by explicitly unlocking it back to draft, and `modernize` cards can't unlock at all.
+
+**Proof levels** (`unit`, `component`, `flow`) are stack-specific commands, set per project in `workstation.config.json`:
+
+```json
+{ "proof": { "component": "npx vitest run {file}", "flow": "npx playwright test {file}" } }
+```
+
+Use the lowest level that proves every Then. For legacy code, `flow` is usually best: it needs no refactoring to test.
+
+**How cards use recipes** (`recipes:` and `keeps:` in the spec front matter):
+
+| Card | `recipes:` (what it delivers) | `keeps:` (what it must not break) |
+|---|---|---|
+| new | the spec; tests written first and must fail (`prove.mjs --expect-fail`) | the existing screens it plugs into |
+| modernize | — | the flow being modernized |
+| maintain | the bug as a recipe, before the fix | — |
+
+Any `keeps:` adds the `lock-behavior` phase: those recipes are proven on the current code before anything changes. A card is done only when all its recipes and keeps are locked.
+
+### Example: a new submodule inside a legacy app
+
+```bash
+node scripts/install.mjs ../legacy-app
+# in workstation.config.json: "proof": { "flow": "npx playwright test {file}" }
+! node scripts/set-role.mjs recipe-extractor
+/extract-recipes header src/layout/Header.jsx        # existing screens the submodule touches
+! node scripts/set-role.mjs session
+node scripts/new-card.mjs CARD-1 --type new --title "Loyalty submodule"
+/work-card CARD-1
+```
+
+Inside `/work-card`:
+- **Intake:** turns the submodule's behavior into recipes (the spec) and lists the extracted header recipes under `keeps:`.
+- **Plan:** locks the keeps first, then writes failing tests for the new recipes.
+- **Build:** makes them pass.
+- **Review:** checks every Then is asserted and no keeps changed.
+
 ## Adding a stack profile
 
 1. Copy `profiles/_TEMPLATE/` to `profiles/<stack>/`.
-2. Add stack phases (e.g. `contract`, `components`, `a11y`), set default sensor commands, add stack rules.
+2. Add stack phases (e.g. `contract`, `components`, `a11y`), set default sensor and proof commands, add stack rules.
 3. Projects pick it with `--profile <stack>` or in `workstation.config.json`.
 
 The harness itself doesn't change when a new stack arrives.

@@ -23,6 +23,8 @@
 | `knowledge/debt/**` | append-only | `card:*`, `doc-sync` | `doc-sync` | Tech debt register (DEBT-xxx), one file per item. Cards create; only doc-sync updates status. |
 | `knowledge/architecture/**` | sync-only | `doc-sync` | `doc-sync` | Living architecture overview. Changed only by doc-sync, one card at a time. |
 | `CLAUDE.md` | sync-only | `doc-sync` | `doc-sync` | Project instructions for Claude. Changed only by doc-sync. |
+| `flows/*/FLOW.md` | generated | — | — | Flow index, generated from the recipes by scripts/gen-flows.mjs. Never hand-edited. |
+| `flows/**` | recipes (claims) | `recipe-extractor`, `session`, `card:*` | `recipe-extractor`, `session`, `card:*` | UX recipes (one user-visible state change each). Drafted by recipe-extractor, a session or the owning card (which must claim the flow). Status moves to confirmed/locked only through scripts. |
 | `cards/*/log.jsonl` | log | — | — | Card event log (pilot metrics). Written only through scripts/card-log.mjs and the hooks. |
 | `cards/{id}/**` | card-owned | `card:{id}`, `session` | `card:{id}` | Per-card spec, plan, tasks, claims and proposed doc changes. A session may create a new card; only that card's agent edits it. |
 | `**` | code (claims) | `*` | `*` | Everything else (application code, tests). A card agent may only touch files listed in its cards/<ID>/claims.md. |
@@ -32,6 +34,7 @@
 - `session`: default when no role is set (interactive work with a human).
 - `card:<ID>`: an agent working one card. Code writes limited to `cards/<ID>/claims.md`.
 - `legacy-inspector`: extracts business rules from the legacy app.
+- `recipe-extractor`: drafts UX recipes for a flow (human-set, like the other non-card roles).
 - `doc-sync`: applies proposed shared-doc changes, one card at a time.
 
 Set with `node scripts/set-role.mjs <role> [ID]`.

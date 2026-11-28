@@ -1,5 +1,5 @@
 // Shared helpers for workstation hooks. Node built-ins only, no dependencies.
-import { readFileSync, existsSync, appendFileSync } from "node:fs";
+import { readFileSync, existsSync, appendFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, isAbsolute, sep } from "node:path";
 
 export function readStdin() {
@@ -158,6 +158,95 @@ export function logCardEvent(root, role, event, detail = {}) {
     if (!existsSync(dir)) return;
     appendFileSync(join(dir, "log.jsonl"), JSON.stringify({ at: new Date().toISOString(), event, ...detail }) + "\n");
   } catch {}
+}
+
+// ---------- UX recipes ----------
+export const RECIPE_KINDS = ["happy", "edge", "error", "empty", "loading", "permission"];
+export const RECIPE_STATUSES = ["draft", "confirmed", "locked"];
+
+export function recipePath(root, id) {
+  return join(root, "flows", `${id}.recipe.md`);
+}
+
+export function parseRecipe(text) {
+  const m = text.match(/^---\n([\s\S]*?)\n---/);
+  const fm = {};
+  if (m) {
+    for (const line of m[1].split("\n")) {
+      const kv = line.match(/^(\w+):\s*(.*)$/);
+      if (!kv) continue;
+      let v = kv[2].trim();
+      if (v === "null" || v === "") v = null;
+      else if (v.startsWith("[")) v = v.slice(1, -1).split(",").map((s) => s.trim()).filter(Boolean);
+      fm[kv[1]] = v;
+    }
+  }
+  const section = (name) => {
+    const s = text.match(new RegExp(`^## ${name}\\n([\\s\\S]*?)(?=^## |<!--|$(?![\\s\\S]))`, "m"));
+    return s ? s[1].split("\n").filter((l) => /^- \S/.test(l) && !/^- <.*>$/.test(l.trim())) : [];
+  };
+  return { fm, given: section("Given"), when: section("When"), then: section("Then"), evidence: section("Evidence") };
+}
+
+export function readRecipe(root, id) {
+  const f = recipePath(root, id);
+  return existsSync(f) ? parseRecipe(readFileSync(f, "utf8")) : null;
+}
+
+// Structural problems for one recipe (independent of status).
+export function recipeProblems(root, id, r, proofLevels) {
+  const p = [];
+  const [flow, file] = id.split("/");
+  if (r.fm.id !== id) p.push(`id '${r.fm.id}' does not match its path (${id})`);
+  if (r.fm.flow !== flow) p.push(`flow '${r.fm.flow}' does not match folder '${flow}'`);
+  if (!/^\d{2}[a-z]?$/.test(r.fm.step || "") || !file.startsWith(r.fm.step + "-")) p.push(`step '${r.fm.step}' must be NN or NNa and prefix the file name`);
+  if (!RECIPE_KINDS.includes(r.fm.kind)) p.push(`kind must be one of ${RECIPE_KINDS.join(", ")}`);
+  if (!RECIPE_STATUSES.includes(r.fm.status)) p.push(`status must be one of ${RECIPE_STATUSES.join(", ")}`);
+  if (!r.given.length) p.push("Given is empty");
+  if (r.when.length !== 1) p.push(`When must have exactly one user action (has ${r.when.length})`);
+  if (r.then.length < 1 || r.then.length > 5) p.push(`Then must have 1 to 5 assertions (has ${r.then.length})`);
+  if (r.fm.proofLevel && proofLevels && !proofLevels.includes(r.fm.proofLevel)) p.push(`proofLevel '${r.fm.proofLevel}' is not in the profile (${proofLevels.join(", ")})`);
+  if (r.fm.status !== "draft") {
+    if ((r.fm.open || []).length) p.push(`status '${r.fm.status}' but open decisions remain: ${r.fm.open.join(", ")}`);
+    if (!r.fm.confirmedBy) p.push(`status '${r.fm.status}' but confirmedBy is empty`);
+  }
+  if (r.fm.status === "locked" && (!r.fm.proof || !existsSync(join(root, r.fm.proof)))) p.push(`locked but proof file '${r.fm.proof}' does not exist`);
+  return p;
+}
+
+export function listRecipes(root, flowFilter) {
+  const base = join(root, "flows");
+  if (!existsSync(base)) return [];
+  return readdirSync(base)
+    .filter((d) => !d.startsWith("_") && (!flowFilter || d === flowFilter) && statSync(join(base, d)).isDirectory())
+    .flatMap((d) => readdirSync(join(base, d)).filter((f) => f.endsWith(".recipe.md")).map((f) => `${d}/${f.replace(/\.recipe\.md$/, "")}`))
+    .sort();
+}
+
+// Agents may not promote a recipe to confirmed/locked by hand, and may not edit a
+// locked recipe except to unlock it (status back to draft). Modernize cards may not
+// unlock at all: their contract is that locked behavior does not change.
+export function recipeStatusViolation(root, relPath, toolName, toolInput, role) {
+  if (!/^flows\/[^_][^/]*\/[^/]+\.recipe\.md$/.test(relPath)) return null;
+  const file = join(root, relPath);
+  const before = existsSync(file) ? parseRecipe(readFileSync(file, "utf8")).fm.status : null;
+  const texts =
+    toolName === "Write" ? [toolInput.content || ""]
+    : toolName === "MultiEdit" ? (toolInput.edits || []).map((e) => e.new_string || "")
+    : [toolInput.new_string || ""];
+  const written = texts.map((t) => t.match(/^status:\s*(\w+)/m)?.[1]).filter(Boolean);
+  const after = written.at(-1) ?? before;
+
+  if (after !== before && (after === "confirmed" || after === "locked")) {
+    return `Recipe ${relPath}: status '${after}' can't be written by hand. Use node scripts/${after === "confirmed" ? "confirm-recipe.mjs" : "prove.mjs"} so the checks actually run.`;
+  }
+  if (before === "locked") {
+    if (after !== "draft") return `Recipe ${relPath} is locked. Its behavior is proven by a test. To change it, unlock it explicitly by setting 'status: draft' in the same edit (it must be re-confirmed and re-proven).`;
+    if (role.startsWith("card:") && cardType(root, role.slice(5)) === "modernize") {
+      return `Recipe ${relPath} is locked and card ${role.slice(5)} is 'modernize': locked behavior must not change in a modernize card. If the behavior really must change, that's a separate card.`;
+    }
+  }
+  return null;
 }
 
 export function deny(reason) {

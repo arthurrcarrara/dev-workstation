@@ -15,7 +15,8 @@ Check:
 3. **Claims:** no changes outside claims.
 4. **Sensors:** run `node scripts/run-sensors.mjs`. Any failure = must-fix.
 5. **Simplicity:** code that duplicates something existing, or abstractions with one user = should-fix.
-6. **Honesty of the record:** shortcuts in the code that have no DEBT file, or decisions made silently that should be an ADR/DEC = must-fix.
+6. **Recipes:** every recipe in the spec's `recipes:` is locked, and its proof test has one assertion per Then (read the test). Every `keeps:` recipe is unchanged in the diff and still passes (`node scripts/prove.mjs <id>`). A proof test that asserts less than its recipe's Thens = must-fix.
+7. **Honesty of the record:** shortcuts in the code that have no DEBT file, or decisions made silently that should be an ADR/DEC = must-fix.
 
 Return exactly:
 

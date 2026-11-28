@@ -6,7 +6,7 @@
 // Exit 0 = passes, 1 = problems listed.
 import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { loadProject, readFrontMatter, readClaims } from "../.claude/hooks/lib.mjs";
+import { loadProject, readFrontMatter, readClaims, readRecipe } from "../.claude/hooks/lib.mjs";
 
 const [id, flag] = process.argv.slice(2);
 if (!id) {
@@ -30,6 +30,14 @@ else {
   if (!criteria.length) problems.push("spec.md: no acceptance criteria (need at least one '- [ ] ...' line with real content)");
 }
 
+// Recipes: what the card delivers (recipes) and what it must not break (keeps).
+const asList = (v) => (Array.isArray(v) ? v : v ? [v] : []);
+const recipes = asList(fm?.recipes);
+const keeps = asList(fm?.keeps);
+const status = (rid) => readRecipe(root, rid)?.fm.status;
+for (const rid of [...recipes, ...keeps]) if (!status(rid)) problems.push(`recipe ${rid} does not exist (flows/${rid}.recipe.md)`);
+if (fm?.type === "new" && !recipes.length) problems.push("spec.md: a 'new' card needs at least one recipe in 'recipes:' (they are its spec)");
+
 const intake = flag === "--intake";
 
 // plan.md: phases exist in the profile, required phases for the type are present
@@ -41,7 +49,11 @@ if (intake) {
 else {
   const listed = [...plan.matchAll(/^- ([\w-]+):/gm)].map((m) => m[1]);
   for (const p of listed) if (!known.has(p)) problems.push(`plan.md: phase '${p}' is not in profile '${profile.name}'`);
-  const required = profile.cardTypes[fm?.type]?.requiredPhases || [];
+  const required = [...(profile.cardTypes[fm?.type]?.requiredPhases || [])];
+  if (keeps.length && !required.includes("lock-behavior")) required.push("lock-behavior");
+  for (const rid of keeps) {
+    if (status(rid) === "draft") problems.push(`keeps ${rid} is still draft: confirm it before planning on it (node scripts/confirm-recipe.mjs)`);
+  }
   for (const p of required) if (!listed.includes(p)) problems.push(`plan.md: type '${fm.type}' requires phase '${p}'`);
 }
 
@@ -63,6 +75,9 @@ else rows.forEach((r) => { if (!r[2] || !r[3]) problems.push(`tasks.md: task ${r
 
 if (flag === "--done") {
   rows.forEach((r) => { if (r[4] !== "done") problems.push(`tasks.md: task ${r[0]} is '${r[4] || "?"}', not done`); });
+  for (const rid of [...recipes, ...keeps]) {
+    if (status(rid) && status(rid) !== "locked") problems.push(`recipe ${rid} is '${status(rid)}', not locked (node scripts/prove.mjs ${rid})`);
+  }
   for (const dec of fm?.decisions || []) {
     if (existsSync(join(root, "knowledge", "decisions", "open", `${dec}.md`))) problems.push(`decision ${dec} is still open`);
   }

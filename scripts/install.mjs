@@ -45,6 +45,7 @@ const SEED = [
   ".workstation/policy.json",
   ...walk("cards/_TEMPLATE"),
   ...walk("knowledge").filter((f) => /_TEMPLATE|\.gitkeep$/.test(f)),
+  ...walk("flows/_TEMPLATE"),
 ];
 
 const report = { added: [], upgraded: [], kept: [] };
@@ -63,7 +64,7 @@ SEED.forEach((f) => copy(f, false));
 // workstation.config.json: create, or keep the project's own.
 const cfgPath = join(dst, "workstation.config.json");
 if (!existsSync(cfgPath)) {
-  writeFileSync(cfgPath, JSON.stringify({ profile, sensors: {} }, null, 2) + "\n");
+  writeFileSync(cfgPath, JSON.stringify({ profile, sensors: {}, proof: {} }, null, 2) + "\n");
   report.added.push("workstation.config.json");
 } else report.kept.push("workstation.config.json");
 

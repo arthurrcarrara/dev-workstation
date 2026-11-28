@@ -11,3 +11,5 @@ jobs:
       - run: node scripts/gen-index.mjs --check
       - run: node scripts/test-hooks.mjs
       - run: node scripts/test-integration.mjs
+      - run: node scripts/check-recipes.mjs
+      - run: node scripts/gen-flows.mjs --check
