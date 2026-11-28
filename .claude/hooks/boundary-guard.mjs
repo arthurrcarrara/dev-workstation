@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import {
   readStdin, projectDir, loadPolicy, currentRole, toRelative,
-  matchRule, roleAllowed, readClaims, globToRegex, deny,
+  matchRule, roleAllowed, readClaims, globToRegex, deny, loadProject, cardType,
 } from "./lib.mjs";
 
 const input = readStdin();
@@ -41,6 +41,11 @@ if (!roleAllowed(allowed, role, id)) {
 // Card agents may only touch code they claimed during planning.
 if (rule.claimsRequired && role.startsWith("card:")) {
   const card = role.slice(5);
+  const types = Object.keys(loadProject(root).profile.cardTypes);
+  const type = cardType(root, card);
+  if (!types.includes(type)) {
+    deny(`Boundary: card ${card} has no valid type. Set 'type: ${types.join(" | ")}' in cards/${card}/spec.md front matter before writing code.`);
+  }
   const claims = readClaims(root, card);
   if (claims === null) deny(`Boundary: card ${card} has no cards/${card}/claims.md. Declare the files you will touch before writing code.`);
   if (!claims.some((g) => globToRegex(g).test(rel))) {

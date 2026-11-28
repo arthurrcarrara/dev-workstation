@@ -1,5 +1,5 @@
 {
-  "$comment": "Single source of truth for write boundaries. docs/INDEX.md is generated from this file (node scripts/gen-index.mjs). Rules are checked top to bottom; first match wins. Roles: 'session' (default, no role set), 'card:<ID>', 'legacy-inspector', 'doc-sync'. '*' = any role. '{id}' in a path captures a card id and can be used in roles.",
+  "$comment": "Single source of truth for write boundaries. docs/INDEX.md is generated from this file (node scripts/gen-index.mjs). Rules are checked top to bottom; first match wins. Card code writes also require a valid 'type' in cards/<ID>/spec.md. Roles: 'session' (default, no role set), 'card:<ID>', 'legacy-inspector', 'doc-sync'. '*' = any role. '{id}' in a path captures a card id and can be used in roles.",
   "rules": [
     {
       "path": ".workstation/**",
@@ -19,6 +19,27 @@
       "path": ".claude/settings.json",
       "kind": "harness",
       "description": "Hook registration. Agents cannot weaken their own harness.",
+      "create": [],
+      "edit": []
+    },
+    {
+      "path": "profiles/**",
+      "kind": "harness",
+      "description": "Stack profiles (phases, sensors, rules). Changed by humans only.",
+      "create": [],
+      "edit": []
+    },
+    {
+      "path": "workstation.config.json",
+      "kind": "harness",
+      "description": "Project integration config (profile, sensor overrides). Changed by humans only.",
+      "create": [],
+      "edit": []
+    },
+    {
+      "path": ".github/workflows/**",
+      "kind": "harness",
+      "description": "CI pipelines are sensors. Agents cannot weaken them.",
       "create": [],
       "edit": []
     },
@@ -54,57 +75,90 @@
       "path": "knowledge/legacy/**",
       "kind": "owned",
       "description": "Extracted legacy business rules, each with file:line source and inferred/confirmed status.",
-      "create": ["legacy-inspector"],
-      "edit": ["legacy-inspector"]
+      "create": [
+        "legacy-inspector"
+      ],
+      "edit": [
+        "legacy-inspector"
+      ]
     },
     {
       "path": "knowledge/decisions/open/**",
       "kind": "open",
       "description": "Unresolved decisions (DEC-xxx). Anyone may open or update one; a card cannot close while a linked DEC is open.",
-      "create": ["*"],
-      "edit": ["*"]
+      "create": [
+        "*"
+      ],
+      "edit": [
+        "*"
+      ]
     },
     {
       "path": "knowledge/decisions/adr/**",
       "kind": "append-only",
       "description": "Accepted decisions (ADR-xxx). New file per decision; existing ADRs are never edited, only superseded by a new one.",
-      "create": ["card:*", "doc-sync"],
+      "create": [
+        "card:*",
+        "doc-sync"
+      ],
       "edit": []
     },
     {
       "path": "knowledge/debt/**",
       "kind": "append-only",
       "description": "Tech debt register (DEBT-xxx), one file per item. Cards create; only doc-sync updates status.",
-      "create": ["card:*", "doc-sync"],
-      "edit": ["doc-sync"]
+      "create": [
+        "card:*",
+        "doc-sync"
+      ],
+      "edit": [
+        "doc-sync"
+      ]
     },
     {
       "path": "knowledge/architecture/**",
       "kind": "sync-only",
       "description": "Living architecture overview. Changed only by doc-sync, one card at a time.",
-      "create": ["doc-sync"],
-      "edit": ["doc-sync"]
+      "create": [
+        "doc-sync"
+      ],
+      "edit": [
+        "doc-sync"
+      ]
     },
     {
       "path": "CLAUDE.md",
       "kind": "sync-only",
       "description": "Project instructions for Claude. Changed only by doc-sync.",
-      "create": ["doc-sync"],
-      "edit": ["doc-sync"]
+      "create": [
+        "doc-sync"
+      ],
+      "edit": [
+        "doc-sync"
+      ]
     },
     {
       "path": "cards/{id}/**",
       "kind": "card-owned",
       "description": "Per-card spec, plan, tasks, claims and proposed doc changes. A session may create a new card; only that card's agent edits it.",
-      "create": ["card:{id}", "session"],
-      "edit": ["card:{id}"]
+      "create": [
+        "card:{id}",
+        "session"
+      ],
+      "edit": [
+        "card:{id}"
+      ]
     },
     {
       "path": "**",
       "kind": "code",
       "description": "Everything else (application code, tests). A card agent may only touch files listed in its cards/<ID>/claims.md.",
-      "create": ["*"],
-      "edit": ["*"],
+      "create": [
+        "*"
+      ],
+      "edit": [
+        "*"
+      ],
       "claimsRequired": true
     }
   ],

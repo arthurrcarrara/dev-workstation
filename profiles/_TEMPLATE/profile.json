@@ -1,0 +1,89 @@
+{
+  "$comment": "Template for a stack profile (e.g. react-frontend, node-backend). Copy this folder to profiles/<stack>/, rename, then: add stack phases, set sensor commands, add stack rules.",
+  "name": "<stack>",
+  "description": "<what kind of project this profile is for>",
+  "phases": [
+    {
+      "id": "understand",
+      "name": "Understand",
+      "when": "always",
+      "doneCheck": "Exploration summary written in plan.md"
+    },
+    {
+      "id": "lock-behavior",
+      "name": "Lock behavior",
+      "when": "required for modernize",
+      "doneCheck": "Characterization tests capture current behavior and pass on the old code"
+    },
+    {
+      "id": "spec",
+      "name": "Spec",
+      "when": "required for new",
+      "doneCheck": "Acceptance criteria agreed (grill-me if unclear)"
+    },
+    {
+      "id": "design",
+      "name": "Design",
+      "when": "touches more than one module or adds an interface",
+      "doneCheck": "Approach and interfaces in plan.md; ADR if a decision was made"
+    },
+    {
+      "id": "implement",
+      "name": "Implement",
+      "when": "always",
+      "doneCheck": "All tasks done within claims"
+    },
+    {
+      "id": "verify",
+      "name": "Verify",
+      "when": "always",
+      "doneCheck": "All configured sensors pass"
+    },
+    {
+      "id": "document",
+      "name": "Document",
+      "when": "shared docs, decisions or debt affected",
+      "doneCheck": "doc-changes.md written; DEBT/ADR files created"
+    }
+  ],
+  "cardTypes": {
+    "maintain": {
+      "description": "Fix and keep running. Smallest change that restores correct behavior.",
+      "requiredPhases": [
+        "understand",
+        "implement",
+        "verify"
+      ]
+    },
+    "modernize": {
+      "description": "Same behavior, better implementation. Behavior is locked before code changes.",
+      "requiredPhases": [
+        "understand",
+        "lock-behavior",
+        "implement",
+        "verify"
+      ]
+    },
+    "new": {
+      "description": "Something that did not exist. Spec first.",
+      "requiredPhases": [
+        "understand",
+        "spec",
+        "implement",
+        "verify"
+      ]
+    }
+  },
+  "sensors": {
+    "test": null,
+    "lint": null,
+    "typecheck": null,
+    "build": null
+  },
+  "rules": [
+    "Reuse what exists before writing new code.",
+    "Every task names its done check before work starts.",
+    "Shortcuts are allowed only if recorded as DEBT-xxx.",
+    "Questions you cannot settle go to knowledge/decisions/open/DEC-xxx.md, not into guesses."
+  ]
+}

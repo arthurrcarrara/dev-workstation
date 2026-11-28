@@ -10,8 +10,15 @@ const repo = process.cwd();
 const tmp = mkdtempSync(join(tmpdir(), "ws-test-"));
 mkdirSync(join(tmp, ".workstation"), { recursive: true });
 copyFileSync(join(repo, ".workstation", "policy.json"), join(tmp, ".workstation", "policy.json"));
+mkdirSync(join(tmp, "profiles", "generic"), { recursive: true });
+copyFileSync(join(repo, "profiles", "generic", "profile.json"), join(tmp, "profiles", "generic", "profile.json"));
+writeFileSync(join(tmp, "workstation.config.json"), JSON.stringify({ profile: "generic", sensors: {} }));
 mkdirSync(join(tmp, "cards", "CARD-1"), { recursive: true });
 writeFileSync(join(tmp, "cards", "CARD-1", "claims.md"), "```claims\nsrc/features/cart/**\n```\n");
+writeFileSync(join(tmp, "cards", "CARD-1", "spec.md"), "---\ntype: modernize\n---\n# CARD-1\n");
+mkdirSync(join(tmp, "cards", "CARD-5"), { recursive: true });
+writeFileSync(join(tmp, "cards", "CARD-5", "claims.md"), "```claims\nsrc/**\n```\n");
+writeFileSync(join(tmp, "cards", "CARD-5", "spec.md"), "---\ntype: maintain | modernize | new\n---\n");
 mkdirSync(join(tmp, "knowledge", "decisions", "adr"), { recursive: true });
 writeFileSync(join(tmp, "knowledge", "decisions", "adr", "ADR-001.md"), "x");
 mkdirSync(join(tmp, "knowledge", "debt"), { recursive: true });
@@ -57,6 +64,10 @@ const cases = [
   ["card cannot write unclaimed code", 2, B, "card:CARD-1", "Write", f("src/features/checkout/Pay.tsx")],
   ["card without claims file is blocked", 2, B, "card:CARD-7", "Write", f("src/x.ts")],
   ["writes outside the repo are blocked", 2, B, null, "Write", { file_path: "/etc/passwd" }],
+  ["card with unset type cannot write code", 2, B, "card:CARD-5", "Write", f("src/x.ts")],
+  ["agent cannot edit profiles", 2, B, null, "Edit", f("profiles/generic/profile.json")],
+  ["agent cannot edit project config", 2, B, null, "Edit", f("workstation.config.json")],
+  ["agent cannot edit CI workflows", 2, B, null, "Edit", f(".github/workflows/ci.yml")],
 ];
 
 let failed = 0;
