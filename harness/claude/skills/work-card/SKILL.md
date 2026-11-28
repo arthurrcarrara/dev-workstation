@@ -103,17 +103,15 @@ Log `stage name=close`.
 - Shared knowledge this card affects: update `.workstation/knowledge/brief.md`, `.workstation/knowledge/architecture/` and the status of existing DEBT files **directly**, on the card's knowledge branch. The human reviews them when they merge the card's knowledge, so there's no separate doc-sync step. ADRs stay append-only: write a new one rather than editing an old one.
 - Decisions made during the card that someone will look for later: create an ADR (new file, `.workstation/knowledge/decisions/adr/`).
 - Run `node .workstation/bin/gen-flows.mjs`, then `node .workstation/bin/check-card.mjs <ID> --done`. It must pass: every recipe and keeps is locked, and no linked decision is open. That's intended.
-- Commit locally, twice:
-  - code, in the card's checkout: `git -C <checkout> add -A && git -C <checkout> commit -m "<ID>: <title>"`
-  - knowledge, on the knowledge repo's same-named branch: `git -C .workstation add -A && git -C .workstation commit -m "<ID>: knowledge"`
-  Never `--no-verify`, never on another branch.
+- Commit the code locally on the card's branch: `git -C <checkout> add -A && git -C <checkout> commit -m "<ID>: <title>"`. Never `--no-verify`, never on another branch. (Discover cards have no code to commit.)
+- Knowledge saves itself: every `card-log.mjs` stage, plan-approved, done or aborted event commits the knowledge repo on the card's branch (policy `knowledge.autoCommit`). If that setting is off, commit it yourself: `git -C .workstation add -A && git -C .workstation commit -m "<ID>: knowledge"`.
 - Except for discover cards, write `.workstation/cards/<ID>/pr.md`: the PR description the human can paste when they push (summary, recipes proven, keeps protected, decisions, debt). The knowledge stays private; the PR still explains itself.
 - Log `done`, then `node .workstation/bin/set-role.mjs session`.
 - Report to the human in a few lines: what changed, debt and decisions created, the card's row from `node .workstation/bin/card-report.mjs`, and that the branch is committed locally and ready for them to push.
 
 **Everything stays local.** Don't push, open PRs or write to GitHub: that's the human's, and the hooks block it. End by telling the human:
 - the branch and checkout are committed and ready to review and push, with `pr.md` as the description
-- after the code is merged, they run `node .workstation/bin/merge-knowledge.mjs <branch>` to move this card's knowledge into stable knowledge (or `--discard` if the code was abandoned). **A discover card has no code, so its knowledge can be merged right away.**
+- what happens to the card's knowledge: with the default `knowledge.autoMerge: "discover"`, a discover card's knowledge merged into stable automatically when you logged `done` (card-log prints the result). Other cards wait: after the code is merged, the human runs `! node .workstation/bin/merge-knowledge.mjs <branch>` (or `--discard` if the code was abandoned).
 - Regenerate the console: its "Next" panel shows them exactly these steps.
 
 ## If something goes wrong

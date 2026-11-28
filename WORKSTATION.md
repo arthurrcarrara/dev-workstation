@@ -51,11 +51,22 @@ To remove it: delete `.workstation/`, `.worktrees/` (after `git worktree prune`)
    - That picks up your branch where it's checked out, or creates a worktree for it in `.worktrees/`.
    - The knowledge repo moves to a branch with the same name, and the card becomes active.
 3. **The pipeline runs** (below). Code is written only in your branch's checkout, within the card's claims.
-4. **Everything is committed locally.** Code goes on your branch; knowledge goes on the knowledge repo's same-named branch. `pr.md` holds a PR description.
+4. **Everything is committed locally.** Code goes on your branch. Knowledge saves itself on the knowledge repo's same-named branch after every stage (see "Saving knowledge"). `pr.md` holds a PR description.
 5. **You review and push.** Agents never push, never open PRs, never write to GitHub.
-6. **After the code is merged,** `! node .workstation/bin/merge-knowledge.mjs feature/invoice-export` moves the card's knowledge into stable knowledge (the knowledge repo's `main`). If the code was abandoned, `--discard` drops it. A `discover` card has no code, so its knowledge can be merged as soon as it's done. The console's Next panel shows whichever applies.
+6. **After the code is merged,** `! node .workstation/bin/merge-knowledge.mjs feature/invoice-export` moves the card's knowledge into stable knowledge (the knowledge repo's `main`). If the code was abandoned, `--discard` drops it. A `discover` card has no code, so its knowledge merges automatically when it's done. The console's Next panel shows whatever is left.
 
 So stable knowledge only ever describes code that actually shipped. One card is active per project at a time.
+
+## Saving knowledge
+
+Set in `policy.json` → `knowledge`:
+
+| Setting | Default | Effect |
+|---|---|---|
+| `autoCommit` | `true` | After every stage, plan approval, done or abort, the card's knowledge is committed on its own knowledge branch. Nothing sits unsaved. |
+| `autoMerge` | `"discover"` | When a card is done: `"discover"` merges discover cards into stable right away, since they change no code. `"always"` merges every card without waiting for its code to be merged. `false` leaves all merging to you. |
+
+If an automatic merge hits a conflict, it's aborted and the branch is left as it was; the console then asks you to merge by hand.
 
 ## The console: your UI for the development
 
@@ -205,5 +216,5 @@ When it trips, the agent records what it tried in a DEC and asks you. After you'
 install.mjs                     installer
 harness/workstation/            → <project>/.workstation/  (bin, hooks, profiles, templates, seed)
 harness/claude/                 → <project>/.claude/       (skills, agents, settings.hooks.json)
-tests/test-workstation.mjs      end-to-end: installs into a real temp project and exercises everything (117 checks)
+tests/test-workstation.mjs      end-to-end: installs into a real temp project and exercises everything (123 checks)
 ```

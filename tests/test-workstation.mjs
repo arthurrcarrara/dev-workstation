@@ -247,10 +247,28 @@ writeFileSync(W("cards", "CARD-2", "claims.md"), "```claims\nsrc/**\n```\n");
 expect("discover card can't write code even if claimed", 2, write(join(P, ".worktrees", "feature-discover-header", "src", "header", "Header.jsx")));
 expect("discover card writes its knowledge", 0, write(W("cards", "CARD-2", "plan.md")));
 
-bin("card-log", ["CARD-2", "done"]);
+// Knowledge saves itself: stages commit it; a discover card merges into stable when done.
+r = bin("card-log", ["CARD-2", "stage", "name=explore"]);
+check("a stage commits the card's knowledge", /knowledge committed on feature\/discover-header/.test(r.stdout) && git(["status", "--porcelain"], W()).stdout.trim() === "" && /CARD-2: stage explore/.test(git(["log", "-1", "--format=%s"], W()).stdout), r.stdout);
+check("start-card committed the card scaffold", git(["log", "--format=%s", "main..feature/discover-header"], W()).stdout.includes("CARD-2: created"));
+writeFileSync(W("knowledge", "rules", "sync.md"), "# rules\n");
+r = bin("card-log", ["CARD-2", "done"]);
+check("a done discover card merges into stable automatically", /merged into stable/.test(r.stdout) && git(["symbolic-ref", "--short", "HEAD"], W()).stdout.trim() === "main" && existsSync(W("knowledge", "rules", "sync.md")), r.stdout + r.stderr);
 bin("set-role", ["session"]);
 bin("gen-console");
-check("console tells you to merge a finished discover card's knowledge", /CARD-2 \(discover\) is done: merge its knowledge/.test(readFileSync(W("state", "console.html"), "utf8")));
+check("console has nothing left to do for a merged discover card", !/CARD-2 \(discover\) is done/.test(readFileSync(W("state", "console.html"), "utf8")));
+
+// With autoMerge off, the console asks you to merge.
+git(["branch", "feature/discover-2", "v1.4.0"]);
+{ const pol = JSON.parse(readFileSync(W("policy.json"), "utf8")); pol.knowledge = { autoCommit: true, autoMerge: false }; writeFileSync(W("policy.json"), JSON.stringify(pol)); git(["commit", "-qam", "policy"], W()); }
+r = bin("start-card", ["--branch", "feature/discover-2", "--type", "discover", "--title", "More"]);
+writeFileSync(W("knowledge", "rules", "more.md"), "# more\n");
+r = bin("card-log", ["CARD-3", "done"]);
+check("autoMerge off: done commits but doesn't merge", /knowledge committed/.test(r.stdout) && !/merged into stable/.test(r.stdout) && git(["symbolic-ref", "--short", "HEAD"], W()).stdout.trim() === "feature/discover-2", r.stdout);
+bin("set-role", ["session"]);
+bin("gen-console");
+check("console tells you to merge a finished discover card's knowledge", /CARD-3 \(discover\) is done: merge its knowledge/.test(readFileSync(W("state", "console.html"), "utf8")));
+check("merge-knowledge still works by hand", bin("merge-knowledge", ["feature/discover-2"]).status === 0 && existsSync(W("knowledge", "rules", "more.md")));
 check("installer flags an older or customized policy", (() => { const pol = JSON.parse(readFileSync(W("policy.json"), "utf8")); pol.rules[0].description = "custom"; writeFileSync(W("policy.json"), JSON.stringify(pol)); const o = sh("node", [join(WS, "install.mjs"), P], WS).stdout; return /--reset-policy/.test(o); })());
 r = sh("node", [join(WS, "install.mjs"), P, "--reset-policy"], WS);
 check("--reset-policy adopts the default and keeps a backup", r.status === 0 && existsSync(W("policy.json.bak")) && JSON.parse(readFileSync(W("policy.json"), "utf8")).rules[0].description !== "custom", r.stdout + r.stderr);

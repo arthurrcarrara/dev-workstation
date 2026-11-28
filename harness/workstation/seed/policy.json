@@ -280,6 +280,11 @@
     "worktreeDir": ".worktrees/{branch}",
     "allowPush": false
   },
+  "knowledge": {
+    "$comment": "How card knowledge is saved. autoCommit: commit the card's knowledge on its own branch after every stage, plan approval, done or abort. autoMerge on done: 'discover' merges discover cards into stable knowledge right away (they change no code); 'always' merges every card without waiting for its code to be merged; false leaves all merging to you (merge-knowledge.mjs).",
+    "autoCommit": true,
+    "autoMerge": "discover"
+  },
   "loopGuard": {
     "$comment": "Trips on real loops, not steady work: the same command repeated with no file changed in between, the same edit made again, a change undone and redone, an unusual number of edits to one code file, or the session's total budget. Edits to workstation documents (cards, recipes, knowledge) never count toward fileEditBudget.",
     "sameCommandMax": 5,

@@ -115,11 +115,22 @@ const kDirty = !!git(w.dir, "status", "--porcelain");
 const kPending = (b) => Number(git(w.dir, "rev-list", "--count", `main..${b}`) || 0) > 0 || (kBranch === b && kDirty);
 // A closed card whose knowledge isn't in stable yet: say exactly what's left.
 const finishSteps = (c) => {
-  if (!c.fm.branch || !kExists(c.fm.branch) || !kPending(c.fm.branch)) return [];
+  if (!c.fm.branch) return [];
+  const pending = kExists(c.fm.branch) && kPending(c.fm.branch);
+  const mergeAct = msg("Merge its knowledge into stable", `! node .workstation/bin/merge-knowledge.mjs ${c.fm.branch}`, "terminal");
   if (c.fm.type === "discover") {
-    return [{ title: `${c.id} (discover) is done: merge its knowledge`, body: "It changed no code, so there's nothing to push. Review its knowledge (rules, recipes, brief, decisions) and merge it into stable knowledge now.", actions: [msg("In the session", `! node .workstation/bin/merge-knowledge.mjs ${c.fm.branch}`, "terminal"), msg("Or discard it", `! node .workstation/bin/merge-knowledge.mjs ${c.fm.branch} --discard`, "terminal")] }];
+    return pending
+      ? [{ title: `${c.id} (discover) is done: merge its knowledge`, body: "Automatic merging didn't happen (it's off, or there was a conflict). It changed no code, so there's nothing to push: review its knowledge and merge it.", actions: [mergeAct, msg("Or discard it", `! node .workstation/bin/merge-knowledge.mjs ${c.fm.branch} --discard`, "terminal")] }]
+      : [];
   }
-  return [{ title: `${c.id} is done and committed locally`, body: `Review the branch ${c.fm.branch}${c.checkout ? ` at ${c.checkout}` : ""}, push it and open the PR with pr.md as its description. After the code is merged, merge the card's knowledge.`, actions: [msg("Push (terminal)", `git -C ${c.checkout || root} push -u origin ${c.fm.branch}`, "terminal"), ...(c.docs.pr ? [msg("PR description", c.docs.pr, "text")] : []), msg("After the code is merged", `! node .workstation/bin/merge-knowledge.mjs ${c.fm.branch}`, "terminal")] }];
+  const upstream = c.checkout && git(c.checkout, "rev-parse", "--abbrev-ref", `${c.fm.branch}@{upstream}`);
+  const ahead = upstream ? Number(git(c.checkout, "rev-list", "--count", `${upstream}..${c.fm.branch}`) || 0) : null;
+  const out = [];
+  if (ahead === null || ahead > 0) {
+    out.push({ title: `${c.id} is done and committed locally: push it`, body: `Review the branch ${c.fm.branch}${c.checkout ? ` at ${c.checkout}` : ""}, push it, and open the PR with pr.md as its description.`, actions: [msg("Push (terminal)", `git -C ${c.checkout || root} push -u origin ${c.fm.branch}`, "terminal"), ...(c.docs.pr ? [msg("PR description", c.docs.pr, "text")] : [])] });
+  }
+  if (pending) out.push({ title: `${c.id}: merge its knowledge after the code is merged`, body: "Stable knowledge should only describe code that shipped. Once the PR is merged, merge the card's knowledge.", actions: [mergeAct] });
+  return out;
 };
 if (!cards.length) {
   steps.push({ title: "Start the first card", body: "Create a feature branch from your stable version, then start a card in the session.", actions: [msg("In a terminal", "git branch feature/<name> <stable-version>", "terminal"), msg("In the session", '/work-card new "<what you want to build>"')] });

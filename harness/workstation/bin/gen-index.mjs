@@ -51,6 +51,13 @@ const out = [
         "",
       ]
     : []),
+  "## Saving knowledge",
+  "",
+  (() => {
+    const k = { autoCommit: true, autoMerge: "discover", ...(policy.knowledge || {}) };
+    return `- ${k.autoCommit ? "A card's knowledge is committed on its own branch after every stage, plan approval, done or abort." : "Auto-commit is off: cards commit their knowledge at close."}\n- ${k.autoMerge === "always" ? "Every card's knowledge merges into stable when the card is done." : k.autoMerge === "discover" ? "Discover cards merge into stable when done; other cards wait for you to merge (merge-knowledge.mjs) after their code is merged." : "You merge every card's knowledge yourself (merge-knowledge.mjs)."}`;
+  })(),
+  "",
   "## Loop guard",
   "",
   `Trips on real loops, not steady work: the same command ${lg.sameCommandMax ?? 5}+ times with no file changed in between, the same edit ${lg.sameEditMax ?? 2}+ times, a change undone and redone ${lg.revertMax ?? 2}+ times, more than ${lg.fileEditBudget ?? 40} edits to one code file (workstation documents don't count), or ${lg.toolCallsMax ?? 400} tool calls in one session. Reset (human): \`node .workstation/bin/reset-guard.mjs\`.`,

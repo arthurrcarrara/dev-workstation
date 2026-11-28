@@ -287,6 +287,47 @@ export function judgeWrite(root, absPath, isEditFn, extra = () => null) {
   return { reason: checkWrite(root, policy, role, t.rel, isEdit) || extra(t, role) || gitReason, t, role };
 }
 
+// ---------- knowledge repo: saving and merging ----------
+// policy.knowledge: { autoCommit: true|false, autoMerge: "discover" | "always" | false }
+// Defaults: commit after every stage; merge discover cards automatically when done.
+export function knowledgeSettings(policy) {
+  return { autoCommit: true, autoMerge: "discover", ...(policy.knowledge || {}) };
+}
+
+function kgit(root, ...args) {
+  const d = ws(root).dir;
+  const id = git(d, "config", "user.email") ? [] : ["-c", "user.name=workstation", "-c", "user.email=workstation@localhost"];
+  return spawnSync("git", ["-C", d, ...id, ...args], { encoding: "utf8" });
+}
+
+// Commit everything pending in the knowledge repo, if it's on `branch`. Returns a short status.
+export function commitKnowledge(root, branch, message) {
+  const d = ws(root).dir;
+  const on = git(d, "symbolic-ref", "--short", "HEAD");
+  if (on !== branch) return `knowledge not committed: the knowledge repo is on '${on}', not '${branch}'`;
+  if (!git(d, "status", "--porcelain")) return "knowledge: nothing new to commit";
+  kgit(root, "add", "-A");
+  const r = kgit(root, "commit", "-q", "-m", message);
+  return r.status === 0 ? `knowledge committed on ${branch}` : `knowledge commit failed: ${(r.stderr || r.stdout).trim()}`;
+}
+
+// Merge a knowledge branch into stable (main). Leaves the repo on main. On conflict, aborts and
+// stays on the branch so nothing is lost.
+export function mergeKnowledge(root, branch) {
+  const d = ws(root).dir;
+  if (!git(d, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`)) return { ok: false, msg: `no knowledge branch '${branch}'` };
+  if (git(d, "status", "--porcelain")) return { ok: false, msg: "the knowledge repo has uncommitted changes" };
+  const sw = kgit(root, "switch", "-q", "main");
+  if (sw.status !== 0) return { ok: false, msg: `couldn't switch to main: ${sw.stderr.trim()}` };
+  const m = kgit(root, "merge", "--no-ff", "-q", "-m", `Knowledge from ${branch}`, branch);
+  if (m.status !== 0) {
+    kgit(root, "merge", "--abort");
+    kgit(root, "switch", "-q", branch);
+    return { ok: false, msg: `merge conflict; left on ${branch}. Merge it by hand: node .workstation/bin/merge-knowledge.mjs ${branch}` };
+  }
+  return { ok: true, msg: `knowledge from ${branch} merged into stable (main)` };
+}
+
 // ---------- shell parsing (for the bash guard) ----------
 // Masks quoted strings and heredoc bodies so that characters inside them (>, <, ;, |, &&,
 // script names) are never read as shell syntax. The masked string has the same length as the
