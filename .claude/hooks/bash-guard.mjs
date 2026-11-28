@@ -83,6 +83,9 @@ for (const [raw, isDelete] of targets) {
   const abs = isAbsolute(raw) ? raw : resolve(root, raw);
   const rel = relative(root, abs).split(sep).join("/");
   if (rel.startsWith("..")) continue; // outside the project (e.g. /tmp): not ours to police
+  if (/^flows\/[^_][^/]*\/[^/]+\.recipe\.md$/.test(rel)) {
+    deny(`Recipes are changed with the Edit/Write tools (so status rules apply) or the recipe scripts, not the shell. (via shell: ${raw})`);
+  }
   const isEdit = isDelete || existsSync(join(root, rel));
   const reason = checkWrite(root, policy, role, rel, isEdit);
   if (reason) deny(`${reason} (via shell: ${raw})`);

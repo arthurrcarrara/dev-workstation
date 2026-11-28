@@ -29,6 +29,7 @@ const out = [
   "- `session`: default when no role is set (interactive work with a human).",
   "- `card:<ID>`: an agent working one card. Code writes limited to `cards/<ID>/claims.md`.",
   "- `legacy-inspector`: extracts business rules from the legacy app.",
+  "- `recipe-extractor`: drafts UX recipes for a flow (human-set, like the other non-card roles).",
   "- `doc-sync`: applies proposed shared-doc changes, one card at a time.",
   "",
   "Set with `node scripts/set-role.mjs <role> [ID]`.",

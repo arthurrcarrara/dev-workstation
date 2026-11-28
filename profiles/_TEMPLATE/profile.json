@@ -84,6 +84,13 @@
     "Reuse what exists before writing new code.",
     "Every task names its done check before work starts.",
     "Shortcuts are allowed only if recorded as DEBT-xxx.",
-    "Questions you cannot settle go to knowledge/decisions/open/DEC-xxx.md, not into guesses."
-  ]
+    "Questions you cannot settle go to knowledge/decisions/open/DEC-xxx.md, not into guesses.",
+    "Recipes describe what the user sees, not how the code does it. One When per recipe."
+  ],
+  "proof": {
+    "$comment": "Proof levels for UX recipes, lowest first. Each is a command with {file} replaced by the recipe's proof test path; null = not available in this project. Set real commands per stack/project, e.g. component: 'npx vitest run {file}', flow: 'npx playwright test {file}'.",
+    "unit": null,
+    "component": null,
+    "flow": null
+  }
 }

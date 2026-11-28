@@ -1,5 +1,5 @@
 {
-  "$comment": "Single source of truth for write boundaries. docs/INDEX.md is generated from this file (node scripts/gen-index.mjs). Rules are checked top to bottom; first match wins. Card code writes also require a valid 'type' in cards/<ID>/spec.md. Roles: 'session' (default, no role set), 'card:<ID>', 'legacy-inspector', 'doc-sync'. '*' = any role. '{id}' in a path captures a card id and can be used in roles.",
+  "$comment": "Single source of truth for write boundaries. docs/INDEX.md is generated from this file (node scripts/gen-index.mjs). Rules are checked top to bottom; first match wins. Card code writes also require a valid 'type' in cards/<ID>/spec.md. Roles: 'session' (default, no role set), 'card:<ID>', 'legacy-inspector', 'recipe-extractor', 'doc-sync'. '*' = any role. '{id}' in a path captures a card id and can be used in roles.",
   "rules": [
     {
       "path": ".workstation/**",
@@ -150,6 +150,29 @@
       "edit": [
         "doc-sync"
       ]
+    },
+    {
+      "path": "flows/*/FLOW.md",
+      "kind": "generated",
+      "description": "Flow index, generated from the recipes by scripts/gen-flows.mjs. Never hand-edited.",
+      "create": [],
+      "edit": []
+    },
+    {
+      "path": "flows/**",
+      "kind": "recipes",
+      "description": "UX recipes (one user-visible state change each). Drafted by recipe-extractor, a session or the owning card (which must claim the flow). Status moves to confirmed/locked only through scripts.",
+      "create": [
+        "recipe-extractor",
+        "session",
+        "card:*"
+      ],
+      "edit": [
+        "recipe-extractor",
+        "session",
+        "card:*"
+      ],
+      "claimsRequired": true
     },
     {
       "path": "cards/*/log.jsonl",

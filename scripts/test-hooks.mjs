@@ -14,8 +14,13 @@ mkdirSync(join(tmp, "profiles", "generic"), { recursive: true });
 copyFileSync(join(repo, "profiles", "generic", "profile.json"), join(tmp, "profiles", "generic", "profile.json"));
 writeFileSync(join(tmp, "workstation.config.json"), JSON.stringify({ profile: "generic", sensors: {} }));
 mkdirSync(join(tmp, "cards", "CARD-1"), { recursive: true });
-writeFileSync(join(tmp, "cards", "CARD-1", "claims.md"), "```claims\nsrc/features/cart/**\n```\n");
+writeFileSync(join(tmp, "cards", "CARD-1", "claims.md"), "```claims\nsrc/features/cart/**\nflows/checkout/**\n```\n");
 writeFileSync(join(tmp, "cards", "CARD-1", "spec.md"), "---\ntype: modernize\n---\n# CARD-1\n");
+const recipe = (status) => `---\nid: x\nstatus: ${status}\n---\n# R\n## Then\n- shows total\n`;
+mkdirSync(join(tmp, "flows", "checkout"), { recursive: true });
+writeFileSync(join(tmp, "flows", "checkout", "01-open-cart.recipe.md"), recipe("draft"));
+writeFileSync(join(tmp, "flows", "checkout", "02-pay.recipe.md"), recipe("locked"));
+writeFileSync(join(tmp, "flows", "checkout", "FLOW.md"), "x");
 mkdirSync(join(tmp, "cards", "CARD-5"), { recursive: true });
 writeFileSync(join(tmp, "cards", "CARD-5", "claims.md"), "```claims\nsrc/**\n```\n");
 writeFileSync(join(tmp, "cards", "CARD-5", "spec.md"), "---\ntype: maintain | modernize | new\n---\n");
@@ -68,6 +73,16 @@ const cases = [
   ["agent cannot edit profiles", 2, B, null, "Edit", f("profiles/generic/profile.json")],
   ["agent cannot edit project config", 2, B, null, "Edit", f("workstation.config.json")],
   ["agent cannot edit CI workflows", 2, B, null, "Edit", f(".github/workflows/ci.yml")],
+  ["recipe: session drafts a new recipe", 0, B, null, "Write", { ...f("flows/checkout/03-done.recipe.md"), content: recipe("draft") }],
+  ["recipe: cannot write a new recipe as confirmed", 2, B, null, "Write", { ...f("flows/checkout/04-x.recipe.md"), content: recipe("confirmed") }],
+  ["recipe: cannot promote draft to locked by hand", 2, B, null, "Edit", { ...f("flows/checkout/01-open-cart.recipe.md"), old_string: "status: draft", new_string: "status: locked" }],
+  ["recipe: cannot edit a locked recipe's Thens", 2, B, null, "Edit", { ...f("flows/checkout/02-pay.recipe.md"), old_string: "- shows total", new_string: "- shows nothing" }],
+  ["recipe: explicit unlock to draft is allowed", 0, B, null, "Edit", { ...f("flows/checkout/02-pay.recipe.md"), old_string: "status: locked", new_string: "status: draft" }],
+  ["recipe: modernize card cannot unlock", 2, B, "card:CARD-1", "Edit", { ...f("flows/checkout/02-pay.recipe.md"), old_string: "status: locked", new_string: "status: draft" }],
+  ["recipe: card edits a draft recipe it claimed", 0, B, "card:CARD-1", "Edit", { ...f("flows/checkout/01-open-cart.recipe.md"), old_string: "- shows total", new_string: "- shows cart total" }],
+  ["recipe: recipe-extractor drafts recipes", 0, B, "recipe-extractor", "Write", { ...f("flows/search/01-type.recipe.md"), content: recipe("draft") }],
+  ["recipe: FLOW.md is generated, not edited", 2, B, null, "Edit", f("flows/checkout/FLOW.md")],
+  ["recipe: template is human-only", 2, B, null, "Edit", f("flows/_TEMPLATE/recipe.md")],
 ];
 
 let failed = 0;
@@ -100,6 +115,9 @@ const bashCases = [
   ["role: card may return to session", 0, "card:CARD-1", "node scripts/set-role.mjs session"],
   ["role: card cannot jump to another card", 2, "card:CARD-1", "node scripts/set-role.mjs card CARD-2"],
   ["guard: agent cannot reset the loop guard", 2, null, "node scripts/reset-guard.mjs"],
+  ["role: agent cannot become recipe-extractor", 2, null, "node scripts/set-role.mjs recipe-extractor"],
+  ["shell: recipes can't be edited via shell", 2, null, "sed -i 's/draft/locked/' flows/checkout/01-open-cart.recipe.md"],
+  ["shell: recipe scripts are allowed", 0, null, "node scripts/confirm-recipe.mjs checkout/01-open-cart --by recipe-reviewer"],
 ];
 for (const [desc, want, role, command] of bashCases) {
   const got = run(S, role, "Bash", sh(command));
