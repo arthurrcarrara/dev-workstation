@@ -1,0 +1,35 @@
+# Docs index and write boundaries
+
+> GENERATED from `.workstation/policy.json` by `node scripts/gen-index.mjs`. Do not edit by hand.
+> The boundary hook (`.claude/hooks/boundary-guard.mjs`) enforces exactly this table. First matching row wins.
+
+| Path | Kind | Create | Edit | Purpose |
+|---|---|---|---|---|
+| `.workstation/**` | harness | — | — | Policy, active role and guard state. Changed only by scripts or humans. |
+| `.claude/hooks/**` | harness | — | — | Hook scripts. Agents cannot weaken their own harness. |
+| `.claude/settings.json` | harness | — | — | Hook registration. Agents cannot weaken their own harness. |
+| `docs/INDEX.md` | generated | — | — | Generated from .workstation/policy.json. Never hand-edited. |
+| `knowledge/generated/**` | generated | — | — | Graphify output, component inventory. Rebuilt by scripts, never hand-edited. |
+| `**/_TEMPLATE*` | human | — | — | Templates. Changed by humans only. |
+| `**/_TEMPLATE/**` | human | — | — | Template folders. Changed by humans only. |
+| `knowledge/legacy/**` | owned | `legacy-inspector` | `legacy-inspector` | Extracted legacy business rules, each with file:line source and inferred/confirmed status. |
+| `knowledge/decisions/open/**` | open | `*` | `*` | Unresolved decisions (DEC-xxx). Anyone may open or update one; a card cannot close while a linked DEC is open. |
+| `knowledge/decisions/adr/**` | append-only | `card:*`, `doc-sync` | — | Accepted decisions (ADR-xxx). New file per decision; existing ADRs are never edited, only superseded by a new one. |
+| `knowledge/debt/**` | append-only | `card:*`, `doc-sync` | `doc-sync` | Tech debt register (DEBT-xxx), one file per item. Cards create; only doc-sync updates status. |
+| `knowledge/architecture/**` | sync-only | `doc-sync` | `doc-sync` | Living architecture overview. Changed only by doc-sync, one card at a time. |
+| `CLAUDE.md` | sync-only | `doc-sync` | `doc-sync` | Project instructions for Claude. Changed only by doc-sync. |
+| `cards/{id}/**` | card-owned | `card:{id}`, `session` | `card:{id}` | Per-card spec, plan, tasks, claims and proposed doc changes. A session may create a new card; only that card's agent edits it. |
+| `**` | code (claims) | `*` | `*` | Everything else (application code, tests). A card agent may only touch files listed in its cards/<ID>/claims.md. |
+
+## Roles
+
+- `session`: default when no role is set (interactive work with a human).
+- `card:<ID>`: an agent working one card. Code writes limited to `cards/<ID>/claims.md`.
+- `legacy-inspector`: extracts business rules from the legacy app.
+- `doc-sync`: applies proposed shared-doc changes, one card at a time.
+
+Set with `node scripts/set-role.mjs <role> [ID]`.
+
+## Loop guard
+
+Blocks after the same command runs 5 times, the same file is edited 8 times, or 400 tool calls in one session. Reset with `node scripts/reset-guard.mjs`.

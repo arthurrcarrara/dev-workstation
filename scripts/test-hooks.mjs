@@ -1,0 +1,82 @@
+#!/usr/bin/env node
+// Self-test for the boundary and loop guards. Runs against a temporary copy of
+// the policy, so it never touches the real repo state.  node scripts/test-hooks.mjs
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const repo = process.cwd();
+const tmp = mkdtempSync(join(tmpdir(), "ws-test-"));
+mkdirSync(join(tmp, ".workstation"), { recursive: true });
+copyFileSync(join(repo, ".workstation", "policy.json"), join(tmp, ".workstation", "policy.json"));
+mkdirSync(join(tmp, "cards", "CARD-1"), { recursive: true });
+writeFileSync(join(tmp, "cards", "CARD-1", "claims.md"), "```claims\nsrc/features/cart/**\n```\n");
+mkdirSync(join(tmp, "knowledge", "decisions", "adr"), { recursive: true });
+writeFileSync(join(tmp, "knowledge", "decisions", "adr", "ADR-001.md"), "x");
+mkdirSync(join(tmp, "knowledge", "debt"), { recursive: true });
+writeFileSync(join(tmp, "knowledge", "debt", "DEBT-001.md"), "x");
+
+function run(hook, role, tool, input, session = "t") {
+  if (role) writeFileSync(join(tmp, ".workstation", "role"), role);
+  else rmSync(join(tmp, ".workstation", "role"), { force: true });
+  const r = spawnSync("node", [join(repo, ".claude", "hooks", hook)], {
+    input: JSON.stringify({ session_id: session, cwd: tmp, tool_name: tool, tool_input: input }),
+    env: { ...process.env, CLAUDE_PROJECT_DIR: tmp },
+    encoding: "utf8",
+  });
+  return r.status;
+}
+
+const B = "boundary-guard.mjs";
+const f = (p) => ({ file_path: join(tmp, p) });
+const cases = [
+  // [description, expected exit, hook, role, tool, input]
+  ["session writes app code", 0, B, null, "Write", f("src/app.tsx")],
+  ["session cannot edit CLAUDE.md", 2, B, null, "Edit", f("CLAUDE.md")],
+  ["doc-sync can edit CLAUDE.md", 0, B, "doc-sync", "Edit", f("CLAUDE.md")],
+  ["nobody hand-edits INDEX.md", 2, B, "doc-sync", "Edit", f("docs/INDEX.md")],
+  ["agent cannot edit its own hooks", 2, B, null, "Edit", f(".claude/hooks/boundary-guard.mjs")],
+  ["agent cannot edit hook settings", 2, B, "doc-sync", "Edit", f(".claude/settings.json")],
+  ["agent cannot change policy", 2, B, null, "Edit", f(".workstation/policy.json")],
+  ["generated is read-only", 2, B, null, "Write", f("knowledge/generated/graph.json")],
+  ["templates are human-only", 2, B, null, "Edit", f("knowledge/debt/_TEMPLATE.md")],
+  ["card creates a new ADR", 0, B, "card:CARD-1", "Write", f("knowledge/decisions/adr/ADR-002.md")],
+  ["card cannot edit an existing ADR", 2, B, "card:CARD-1", "Edit", f("knowledge/decisions/adr/ADR-001.md")],
+  ["Write over an existing ADR counts as edit", 2, B, "doc-sync", "Write", f("knowledge/decisions/adr/ADR-001.md")],
+  ["card creates debt", 0, B, "card:CARD-1", "Write", f("knowledge/debt/DEBT-002.md")],
+  ["card cannot edit debt", 2, B, "card:CARD-1", "Edit", f("knowledge/debt/DEBT-001.md")],
+  ["doc-sync updates debt status", 0, B, "doc-sync", "Edit", f("knowledge/debt/DEBT-001.md")],
+  ["anyone opens a decision", 0, B, "card:CARD-1", "Write", f("knowledge/decisions/open/DEC-003.md")],
+  ["only legacy-inspector writes legacy rules", 2, B, "card:CARD-1", "Write", f("knowledge/legacy/orders.md")],
+  ["legacy-inspector writes legacy rules", 0, B, "legacy-inspector", "Write", f("knowledge/legacy/orders.md")],
+  ["card edits its own folder", 0, B, "card:CARD-1", "Edit", f("cards/CARD-1/tasks.md")],
+  ["card cannot edit another card", 2, B, "card:CARD-1", "Edit", f("cards/CARD-2/tasks.md")],
+  ["session creates a new card", 0, B, null, "Write", f("cards/CARD-9/spec.md")],
+  ["card writes claimed code", 0, B, "card:CARD-1", "Write", f("src/features/cart/Cart.tsx")],
+  ["card cannot write unclaimed code", 2, B, "card:CARD-1", "Write", f("src/features/checkout/Pay.tsx")],
+  ["card without claims file is blocked", 2, B, "card:CARD-7", "Write", f("src/x.ts")],
+  ["writes outside the repo are blocked", 2, B, null, "Write", { file_path: "/etc/passwd" }],
+];
+
+let failed = 0;
+for (const [desc, want, hook, role, tool, input] of cases) {
+  const got = run(hook, role, tool, input);
+  const ok = got === want;
+  if (!ok) failed++;
+  console.log(`${ok ? "PASS" : "FAIL"}  ${desc}${ok ? "" : ` (expected ${want}, got ${got})`}`);
+}
+
+// Loop guard: 6th identical command is blocked (sameCommandMax = 5 in the default policy).
+const L = "loop-guard.mjs";
+const codes = Array.from({ length: 6 }, () => run(L, null, "Bash", { command: "npm test" }, "loop"));
+const loopOk = codes.slice(0, 5).every((c) => c === 0) && codes[5] === 2;
+if (!loopOk) failed++;
+console.log(`${loopOk ? "PASS" : "FAIL"}  loop guard blocks the 6th identical command (${codes.join(",")})`);
+const fresh = run(L, null, "Bash", { command: "npm test" }, "other-session");
+if (fresh !== 0) failed++;
+console.log(`${fresh === 0 ? "PASS" : "FAIL"}  loop guard counters are per session`);
+
+rmSync(tmp, { recursive: true, force: true });
+console.log(failed ? `\n${failed} failed` : "\nAll passed");
+process.exit(failed ? 1 : 0);
