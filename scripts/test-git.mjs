@@ -57,8 +57,17 @@ git(["switch", "-q", "-c", "feature/x"]);
 expect("write on a feature branch is allowed", 0, write(join(repo, "src", "a.ts")));
 expect("shell write on a feature branch is allowed", 0, bash("echo x > src/a.ts"));
 expect("commit on a feature branch is allowed", 0, bash("git add -A && git commit -m x"));
-expect("push of the feature branch is allowed", 0, bash("git push origin feature/x"));
-expect("push without refspec from a feature branch is allowed", 0, bash("git push -u origin"));
+// Default: agents work locally; every push and every GitHub write is the human's.
+expect("push is human-only by default (feature branch)", 2, bash("git push origin feature/x"));
+expect("push is human-only by default (no refspec)", 2, bash("git push -u origin"));
+expect("changing remotes is blocked", 2, bash("git remote add backup https://example.com/x.git"));
+expect("reading remotes is fine", 0, bash("git remote -v && git fetch origin"));
+expect("gh pr create is blocked", 2, bash("gh pr create --title x --body y"));
+expect("gh pr merge is blocked", 2, bash("gh pr merge 3 --squash"));
+expect("gh pr comment is blocked", 2, bash("gh pr comment 3 --body hi"));
+expect("gh api with fields (POST) is blocked", 2, bash("gh api repos/o/r/pulls -f title=x -f head=a -f base=main"));
+expect("gh api DELETE is blocked", 2, bash("gh api -X DELETE repos/o/r/git/refs/heads/x"));
+expect("gh read commands are fine", 0, bash("gh pr view 3 && gh pr list && gh api repos/o/r && gh run list"));
 expect("push to main is blocked", 2, bash("git push origin main"));
 expect("push HEAD:main is blocked", 2, bash("git push origin HEAD:main"));
 expect("force push is blocked", 2, bash("git push --force origin feature/x"));
@@ -98,10 +107,25 @@ expect("card writes its own folder in its worktree", 0, write(join(wt, "cards", 
 expect("card writes are judged by the worktree even from the main session", 0, write(join(wt, "cards", "CARD-9", "plan.md"), repo));
 expect("card still can't write unclaimed code", 2, write(join(wt, "src", "a.ts")));
 expect("card commits on its own branch", 0, bash("git commit -m x", wt));
-expect("card pushes its own branch", 0, bash("git push origin card/CARD-9", wt));
-expect("card can't push another branch", 2, bash("git push origin feature/x", wt));
+expect("card can't push by default", 2, bash("git push origin card/CARD-9", wt));
 expect("git -C into the card worktree is judged there", 0, bash(`git -C ${wt} commit -m x`, repo));
 expect("main session on main still can't write", 2, write(join(repo, "src", "a.ts"), repo));
+
+// ---- if the human enables agent pushes (policy.json → git.allowPush) ----
+const polPath = join(repo, ".workstation", "policy.json");
+const pol = JSON.parse(readFileSync(polPath, "utf8"));
+pol.git.allowPush = true;
+writeFileSync(polPath, JSON.stringify(pol));
+writeFileSync(join(wt, ".workstation", "policy.json"), JSON.stringify(pol));
+expect("allowPush: feature branch push allowed", 0, bash("git push origin feature/x"));
+expect("allowPush: main still blocked", 2, bash("git push origin main"));
+expect("allowPush: HEAD:main still blocked", 2, bash("git push origin HEAD:main"));
+expect("allowPush: force still blocked", 2, bash("git push --force origin feature/x"));
+expect("allowPush: card pushes only its own branch", 0, bash("git push origin card/CARD-9", wt));
+expect("allowPush: card can't push another branch", 2, bash("git push origin feature/x", wt));
+expect("allowPush: gh pr create allowed", 0, bash("gh pr create --title x --body y"));
+git(["checkout", "-q", "--", ".workstation/policy.json"]);
+git(["checkout", "-q", "--", ".workstation/policy.json"], wt);
 
 // ---- other repositories ----
 expect("writes into another repository are blocked", 2, write(join(other, "x.ts")));

@@ -42,6 +42,9 @@ const out = [
         `- Work branches (agents may write): ${policy.git.workBranches.map((b) => "`" + b + "`").join(", ")}`,
         `- A card writes, commits and pushes only on \`${policy.git.cardBranch}\`, in its worktree \`${policy.git.worktreeDir}\` (\`node scripts/start-card.mjs\`).`,
         "- Any other branch, or a detached HEAD, is read-only for agents. Force pushes, --no-verify, git config changes and history rewrites are human-only.",
+        policy.git.allowPush
+          ? "- Agents may push work branches (never protected ones, never force)."
+          : "- Agents work and commit locally only. Pushing, remote changes and GitHub writes are the human's.",
         "",
       ]
     : []),

@@ -46,7 +46,7 @@ scripts/
   reset-guard.mjs  clear loop-guard counters
   test-hooks.mjs        62 boundary, shell, role, recipe and loop checks
   test-integration.mjs  50 install / card / sensor / metrics / recipe checks
-  test-git.mjs          49 git scope checks on real repositories and worktrees
+  test-git.mjs          63 git and GitHub scope checks on real repositories and worktrees
 ```
 
 Requires Node 18+. No dependencies.
@@ -189,7 +189,7 @@ It blocks the next tool call when one session runs the same command more than 5 
 
 ## Git scope
 
-Agents change files and history only on **work branches**. Protected branches are only changed by humans through reviewed PRs. All of this is configured in `policy.json` → `git`:
+Agents change files and history only on **work branches**, and **only locally**: pushing and anything else that writes to the remote is yours. Protected branches are only changed by humans. All of this is configured in `policy.json` → `git`:
 
 | | Default |
 |---|---|
@@ -197,13 +197,15 @@ Agents change files and history only on **work branches**. Protected branches ar
 | Work branches (agents may write) | `feature/*`, `fix/*`, `chore/*`, `card/*` |
 | A card's branch | `card/{id}`: a card agent writes, commits and pushes only there |
 | Card worktree | `../{repo}.worktrees/{id}` |
+| `allowPush` | `false`: no `git push`, no remote changes, no GitHub writes (`gh pr create/merge/comment`, `gh api` with a write method). Reading (`git fetch`, `gh pr view`) is fine. |
 
 Any other branch, or a detached HEAD, is read-only for agents.
 
 **Card worktrees.** `start-card.mjs` creates the branch and its worktree, then scaffolds the card and sets the role *inside that worktree*. The role file is per worktree, so several cards can run in parallel, each in its own terminal, without sharing state. Writes are judged by the worktree they land in: its role, claims and branch.
 
 **Git commands agents can't run:**
-- pushes: to a protected branch (`git push origin main`, `HEAD:main`, or a bare `git push` from main); force pushes (`--force`, `--force-with-lease`, `+ref`); deleting remote branches; `--all`, `--mirror`, `--prune`
+- any push, while `allowPush` is `false` (the default); adding or changing remotes
+- even if you set `allowPush: true`: pushes to a protected branch (`git push origin main`, `HEAD:main`, or a bare `git push` from main); force pushes (`--force`, `--force-with-lease`, `+ref`); deleting remote branches; `--all`, `--mirror`, `--prune`; a card pushing any branch but its own
 - commit, merge, rebase, pull, reset, cherry-pick, restore and `stash pop` while on a non-work branch
 - skipping hooks: `--no-verify`, `-n`, `-c core.hooksPath=...`
 - changing git config (reading is fine)

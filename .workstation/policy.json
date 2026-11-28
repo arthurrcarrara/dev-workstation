@@ -220,7 +220,7 @@
     "message": "Loop guard: you are repeating yourself. Stop retrying. Write what you tried and what failed to knowledge/decisions/open/DEC-<next>.md, then ask the human how to proceed."
   },
   "git": {
-    "$comment": "Git scope. Agents write only on work branches (or card worktrees), never on protected branches or a detached HEAD. A card agent writes only on its own card branch. Patterns are globs.",
+    "$comment": "Git scope. Agents write only on work branches (or card worktrees), never on protected branches or a detached HEAD. A card agent writes only on its own card branch. Patterns are globs. With allowPush=false (default), agents work and commit locally only: git push, remote changes and GitHub writes are the human's.",
     "enabled": true,
     "protectedBranches": [
       "main",
@@ -237,6 +237,7 @@
     ],
     "cardBranch": "card/{id}",
     "baseBranch": "main",
-    "worktreeDir": "../{repo}.worktrees/{id}"
+    "worktreeDir": "../{repo}.worktrees/{id}",
+    "allowPush": false
   }
 }

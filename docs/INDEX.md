@@ -46,6 +46,7 @@ Set with `node scripts/set-role.mjs <role> [ID]`.
 - Work branches (agents may write): `feature/*`, `fix/*`, `chore/*`, `card/*`
 - A card writes, commits and pushes only on `card/{id}`, in its worktree `../{repo}.worktrees/{id}` (`node scripts/start-card.mjs`).
 - Any other branch, or a detached HEAD, is read-only for agents. Force pushes, --no-verify, git config changes and history rewrites are human-only.
+- Agents work and commit locally only. Pushing, remote changes and GitHub writes are the human's.
 
 ## Loop guard
 

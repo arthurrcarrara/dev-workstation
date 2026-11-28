@@ -86,11 +86,11 @@ Log `stage name=close`.
 - Shared docs this card affects (`CLAUDE.md`, `knowledge/architecture/`, existing DEBT/ADR status): write the proposed changes in `cards/$ARGUMENTS/doc-changes.md`. You cannot and should not edit them; doc-sync applies them later.
 - Decisions made during the card that someone will look for later: create an ADR (new file, `knowledge/decisions/adr/`).
 - Run `node scripts/gen-flows.mjs`, then `node scripts/check-card.mjs $ARGUMENTS --done`. It must pass: every recipe and keeps is locked, and no linked decision is open. That's intended.
-- Commit the card's work on its branch (`git add -A && git commit -m "<ID>: <title>"`). Never `--no-verify`, never on another branch.
+- Commit the card's work locally on its branch (`git add -A && git commit -m "<ID>: <title>"`). Never `--no-verify`, never on another branch.
 - Log `done`, then `node scripts/set-role.mjs session`.
-- Report to the human in a few lines: what changed, debt and decisions created, and the card's row from `node scripts/card-report.mjs`.
+- Report to the human in a few lines: what changed, debt and decisions created, the card's row from `node scripts/card-report.mjs`, and that `card/$ARGUMENTS` is committed locally and ready for them to push.
 
-Push the card branch or open a PR only when the human asks. Protected branches change only through reviewed PRs; the hooks block everything else.
+**Everything stays local.** Don't push, open PRs or write to GitHub: that's the human's, and the hooks block it. End by telling the human the branch (`card/$ARGUMENTS`) and worktree are ready for them to review and push.
 
 ## If something goes wrong
 

@@ -77,6 +77,12 @@ for (const seg of segments) {
   if (sub === "config" && !args.some((a) => ["--get", "--get-all", "--list", "-l", "--get-regexp"].includes(a))) {
     deny("Git scope: agents can't change git config. Ask the human.");
   }
+  if (sub === "push" && !g.allowPush) {
+    deny("Git scope: agents work and commit locally only. Pushing to the remote is done by the human (policy.json → git.allowPush is false). Tell the human the branch is ready to push.");
+  }
+  if (sub === "remote" && args[0] && !["-v", "show", "get-url"].includes(args[0])) {
+    deny("Git scope: agents can't add, change or remove remotes. Ask the human.");
+  }
   if (sub === "push") {
     if (args.some((a) => ["-f", "--force", "--force-with-lease", "--force-if-includes", "--mirror", "--all", "--delete", "-d", "--prune"].includes(a) || a.startsWith("--force"))) {
       deny("Git scope: force, mirror, --all, delete and prune pushes are human-only.");
@@ -112,6 +118,39 @@ for (const seg of segments) {
   if (CHANGES_WORKTREE.includes(sub) || restoresFiles) {
     const reason = checkGit(policy, ctx, subRole);
     if (reason) deny(`${reason} (via: git ${sub})`);
+  }
+}
+
+// ---------- GitHub CLI: read-only for agents unless pushing is allowed ----------
+const GH_READ = {
+  pr: ["view", "list", "diff", "status", "checks"],
+  issue: ["view", "list", "status"],
+  repo: ["view", "list"],
+  run: ["view", "list", "watch"],
+  workflow: ["view", "list"],
+  release: ["view", "list"],
+  search: null, // any
+  browse: null,
+  status: null,
+  auth: ["status"],
+};
+for (const seg of segments) {
+  let t = tokenize(seg);
+  while (t.length && (/^\w+=/.test(t[0]) || t[0] === "sudo" || t[0] === "command")) t.shift();
+  if (t[0] !== "gh" || g?.allowPush) continue;
+  const [, group, action] = t;
+  if (group === "api") {
+    const method = t.find((a, i) => t[i - 1] === "-X" || t[i - 1] === "--method")?.toUpperCase();
+    const hasFields = t.some((a) => ["-f", "-F", "--field", "--raw-field", "--input"].includes(a));
+    if ((method && method !== "GET") || (!method && hasFields)) {
+      deny("GitHub scope: agents can read from GitHub but not write to it (gh api with a write method or fields). That's the human's (policy.json → git.allowPush is false).");
+    }
+    continue;
+  }
+  const allowed = GH_READ[group];
+  if (allowed === null) continue;
+  if (!allowed || !allowed.includes(action)) {
+    deny(`GitHub scope: 'gh ${group}${action ? " " + action : ""}' writes to or changes GitHub; agents only read. Opening PRs, merging, commenting and releases are the human's (policy.json → git.allowPush is false).`);
   }
 }
 
