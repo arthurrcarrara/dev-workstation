@@ -1,0 +1,6 @@
+# Harness copies (upgraded by the installer) and runtime state are not knowledge.
+bin/
+hooks/
+profiles/
+templates/
+state/

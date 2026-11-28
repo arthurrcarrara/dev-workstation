@@ -1,9 +1,9 @@
 # dev-workstation
 
-A stack-agnostic harness for AI-assisted development with Claude Code: write boundaries, a loop guard, card types with ready/done checks, a knowledge layer (decisions, debt, legacy rules), and an installer that integrates it into any project.
-
-See **[WORKSTATION.md](WORKSTATION.md)** for how it works, and **[docs/INDEX.md](docs/INDEX.md)** for the enforced write boundaries.
+A stack-agnostic harness for AI-assisted development with Claude Code. It installs inside a project but stays invisible to it: write boundaries, git scope (local commits only, on the feature branch you hand over), a loop guard, a card pipeline with ready/done checks, UX recipes, and a local knowledge repo that learns the project's business rules as you work.
 
 ```bash
-node scripts/install.mjs ../your-project
+node install.mjs ../your-project
 ```
+
+See **[WORKSTATION.md](WORKSTATION.md)**. Tests: `node tests/test-workstation.mjs`.
