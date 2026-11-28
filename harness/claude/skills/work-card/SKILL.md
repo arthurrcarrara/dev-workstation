@@ -26,6 +26,8 @@ The hooks enforce the boundaries. **A hook denial is an answer, not an obstacle*
 
 Log every stage with `node .workstation/bin/card-log.mjs <ID> stage name=<stage>`. These logs are the pilot's metrics, so log honestly.
 
+**Keep the console current.** After every stage change, and whenever you stop to ask the human something (questions, plan approval, a decision, a loop-guard stop, done), run `node .workstation/bin/gen-console.mjs`. Then point them to `.workstation/state/console.html`: its "Next" panel shows what you need from them, with messages they can copy back to you.
+
 ## 0. Preconditions
 
 - **Git scope:** the card is bound to the feature branch in its spec (`branch:`), and code is written only in that branch's checkout (`git worktree list` shows where). Protected branches, other branches, other repos and the main checkout (unless it's on that branch) are off limits; the hooks enforce it. If `.workstation/cards/<ID>/` doesn't exist, go to "No card yet".

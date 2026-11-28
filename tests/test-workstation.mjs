@@ -205,6 +205,20 @@ r = bin("card-report", ["--json"]);
 const row = JSON.parse(r.stdout).find((x) => x.id === "CARD-1");
 check("card report counts events", row && row.reviewRounds === 1 && row.mustFix === 1 && row.interventions === 1, r.stdout);
 
+// ---------- console ----------
+writeFileSync(W("knowledge", "decisions", "open", "DEC-002-delimiter.md"), "# DEC-002: CSV delimiter\n");
+r = bin("gen-console");
+const con = existsSync(W("state", "console.html")) ? readFileSync(W("state", "console.html"), "utf8") : "";
+check("console is generated in state/ (never committed)", r.status === 0 && con.startsWith("<!DOCTYPE html>") && !git(["status", "--porcelain"], W()).stdout.includes("console.html"), r.stderr);
+check("console shows the active card on the board", con.includes('class="card active"') && con.includes("CARD-1"));
+check("console asks for the open decision with an answer form", con.includes("Decide DEC-002") && con.includes('data-answer="DEC-002"'));
+check("console lists recipes with status, actor and surface", con.includes("invoice-api/01-create") && con.includes(">api<") && con.includes("b-locked"));
+check("console shows business rules, metrics and boundaries", con.includes('id="rules"') && con.includes('id="metrics"') && con.includes("Workstation index and write boundaries"));
+check("console escapes content", !con.includes("<script>alert"));
+rmSync(W("knowledge", "decisions", "open", "DEC-002-delimiter.md"));
+expect("agents can't hand-edit the console", 2, write(W("state", "console.html")));
+check("/console skill is installed", existsSync(join(P, ".claude", "skills", "console", "SKILL.md")));
+
 // ---------- closing: knowledge merges after the code (human) ----------
 git(["add", "-A"], W());
 git(["commit", "-qm", "card knowledge"], W());
