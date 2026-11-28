@@ -23,6 +23,20 @@
       "edit": []
     },
     {
+      "path": ".claude/skills/**",
+      "kind": "harness",
+      "description": "Workstation skills (/work-card). Agents cannot rewrite their own pipeline.",
+      "create": [],
+      "edit": []
+    },
+    {
+      "path": ".claude/agents/**",
+      "kind": "harness",
+      "description": "Subagent definitions and their model routing. Changed by humans only.",
+      "create": [],
+      "edit": []
+    },
+    {
       "path": "profiles/**",
       "kind": "harness",
       "description": "Stack profiles (phases, sensors, rules). Changed by humans only.",
@@ -136,6 +150,13 @@
       "edit": [
         "doc-sync"
       ]
+    },
+    {
+      "path": "cards/*/log.jsonl",
+      "kind": "log",
+      "description": "Card event log (pilot metrics). Written only through scripts/card-log.mjs and the hooks.",
+      "create": [],
+      "edit": []
     },
     {
       "path": "cards/{id}/**",

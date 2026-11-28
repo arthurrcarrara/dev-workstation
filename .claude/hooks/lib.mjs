@@ -1,5 +1,5 @@
 // Shared helpers for workstation hooks. Node built-ins only, no dependencies.
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync, appendFileSync } from "node:fs";
 import { join, relative, isAbsolute, sep } from "node:path";
 
 export function readStdin() {
@@ -112,6 +112,52 @@ export function readFrontMatter(file) {
 
 export function cardType(root, cardId) {
   return readFrontMatter(join(root, "cards", cardId, "spec.md"))?.type;
+}
+
+// The single write decision used by every guard. Returns a denial reason, or null if allowed.
+export function checkWrite(root, policy, role, relPath, isEdit) {
+  if (relPath.startsWith("..") || isAbsolute(relPath)) return `Boundary: ${relPath} is outside the project. Writes stay inside the repo.`;
+  const hit = matchRule(policy, relPath);
+  if (!hit) return null;
+  const { rule, id } = hit;
+  const action = isEdit ? "edit" : "create";
+  const allowed = rule[action] || [];
+
+  if (!roleAllowed(allowed, role, id)) {
+    const who = allowed.length ? allowed.map((a) => (id ? a.replace("{id}", id) : a)).join(", ") : "nobody (humans/scripts only)";
+    const hint =
+      rule.kind === "sync-only" || (rule.kind === "append-only" && isEdit)
+        ? " Propose the change in cards/<ID>/doc-changes.md instead; doc-sync applies it."
+        : rule.kind === "append-only"
+        ? " Create a new file instead of editing an existing one."
+        : "";
+    return `Boundary: role '${role}' may not ${action} ${relPath} [${rule.kind}: ${rule.description}] Allowed: ${who}.${hint}`;
+  }
+
+  if (rule.claimsRequired && role.startsWith("card:")) {
+    const card = role.slice(5);
+    const types = Object.keys(loadProject(root).profile.cardTypes);
+    const type = cardType(root, card);
+    if (!types.includes(type)) {
+      return `Boundary: card ${card} has no valid type. Set 'type: ${types.join(" | ")}' in cards/${card}/spec.md front matter before writing code.`;
+    }
+    const claims = readClaims(root, card);
+    if (claims === null) return `Boundary: card ${card} has no cards/${card}/claims.md. Declare the files you will touch before writing code.`;
+    if (!claims.some((g) => globToRegex(g).test(relPath))) {
+      return `Boundary: ${relPath} is not in cards/${card}/claims.md. Add it to the claims (and re-check overlap with other cards) or leave it alone.`;
+    }
+  }
+  return null;
+}
+
+// Append an event to the active card's log (cards/<ID>/log.jsonl). Never throws.
+export function logCardEvent(root, role, event, detail = {}) {
+  try {
+    if (!role.startsWith("card:")) return;
+    const dir = join(root, "cards", role.slice(5));
+    if (!existsSync(dir)) return;
+    appendFileSync(join(dir, "log.jsonl"), JSON.stringify({ at: new Date().toISOString(), event, ...detail }) + "\n");
+  } catch {}
 }
 
 export function deny(reason) {

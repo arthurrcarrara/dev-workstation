@@ -8,6 +8,8 @@
 | `.workstation/**` | harness | — | — | Policy, active role and guard state. Changed only by scripts or humans. |
 | `.claude/hooks/**` | harness | — | — | Hook scripts. Agents cannot weaken their own harness. |
 | `.claude/settings.json` | harness | — | — | Hook registration. Agents cannot weaken their own harness. |
+| `.claude/skills/**` | harness | — | — | Workstation skills (/work-card). Agents cannot rewrite their own pipeline. |
+| `.claude/agents/**` | harness | — | — | Subagent definitions and their model routing. Changed by humans only. |
 | `profiles/**` | harness | — | — | Stack profiles (phases, sensors, rules). Changed by humans only. |
 | `workstation.config.json` | harness | — | — | Project integration config (profile, sensor overrides). Changed by humans only. |
 | `.github/workflows/**` | harness | — | — | CI pipelines are sensors. Agents cannot weaken them. |
@@ -21,6 +23,7 @@
 | `knowledge/debt/**` | append-only | `card:*`, `doc-sync` | `doc-sync` | Tech debt register (DEBT-xxx), one file per item. Cards create; only doc-sync updates status. |
 | `knowledge/architecture/**` | sync-only | `doc-sync` | `doc-sync` | Living architecture overview. Changed only by doc-sync, one card at a time. |
 | `CLAUDE.md` | sync-only | `doc-sync` | `doc-sync` | Project instructions for Claude. Changed only by doc-sync. |
+| `cards/*/log.jsonl` | log | — | — | Card event log (pilot metrics). Written only through scripts/card-log.mjs and the hooks. |
 | `cards/{id}/**` | card-owned | `card:{id}`, `session` | `card:{id}` | Per-card spec, plan, tasks, claims and proposed doc changes. A session may create a new card; only that card's agent edits it. |
 | `**` | code (claims) | `*` | `*` | Everything else (application code, tests). A card agent may only touch files listed in its cards/<ID>/claims.md. |
 
