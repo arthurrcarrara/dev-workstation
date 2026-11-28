@@ -15,7 +15,7 @@ Log every stage with `node scripts/card-log.mjs $ARGUMENTS stage name=<stage>`. 
 
 ## 0. Preconditions
 
-- `cards/$ARGUMENTS/` must exist. If not, ask the human for the type and title, then run `node scripts/new-card.mjs $ARGUMENTS --type <type> --title "<title>"`.
+- **Git scope:** a card lives on its own branch (`card/$ARGUMENTS`) in its own worktree, never on a protected branch. If `cards/$ARGUMENTS/` doesn't exist here, ask the human for the type and title, run `node scripts/start-card.mjs $ARGUMENTS --type <type> --title "<title>"`, and tell them to continue in the worktree it prints (`cd <worktree> && claude`, then `/work-card $ARGUMENTS`). Work in the card's worktree only.
 - Read `workstation.config.json` and the profile it names (`profiles/<profile>/profile.json`): its phases, card types, rules and sensors are the vocabulary for everything below.
 - The active role must be `session` (or already `card:$ARGUMENTS` when resuming). Any other role: stop and tell the human.
 
@@ -39,7 +39,7 @@ Repeat until `--intake` passes. If the interview keeps growing, the card is too 
 
 ## 2. Enter the card
 
-`node scripts/set-role.mjs card $ARGUMENTS`. From now on you can write only inside this card's folder and its claims.
+If the card was started with `start-card.mjs`, the role is already `card:$ARGUMENTS` in this worktree. Otherwise: `node scripts/set-role.mjs card $ARGUMENTS`. From now on you can write only inside this card's folder and its claims, and only on branch `card/$ARGUMENTS`.
 
 ## 3. Explore
 
@@ -86,10 +86,11 @@ Log `stage name=close`.
 - Shared docs this card affects (`CLAUDE.md`, `knowledge/architecture/`, existing DEBT/ADR status): write the proposed changes in `cards/$ARGUMENTS/doc-changes.md`. You cannot and should not edit them; doc-sync applies them later.
 - Decisions made during the card that someone will look for later: create an ADR (new file, `knowledge/decisions/adr/`).
 - Run `node scripts/gen-flows.mjs`, then `node scripts/check-card.mjs $ARGUMENTS --done`. It must pass: every recipe and keeps is locked, and no linked decision is open. That's intended.
+- Commit the card's work locally on its branch (`git add -A && git commit -m "<ID>: <title>"`). Never `--no-verify`, never on another branch.
 - Log `done`, then `node scripts/set-role.mjs session`.
-- Report to the human in a few lines: what changed, debt and decisions created, and the card's row from `node scripts/card-report.mjs`.
+- Report to the human in a few lines: what changed, debt and decisions created, the card's row from `node scripts/card-report.mjs`, and that `card/$ARGUMENTS` is committed locally and ready for them to push.
 
-Do not commit, push or open a PR unless the human asks.
+**Everything stays local.** Don't push, open PRs or write to GitHub: that's the human's, and the hooks block it. End by telling the human the branch (`card/$ARGUMENTS`) and worktree are ready for them to review and push.
 
 ## If something goes wrong
 

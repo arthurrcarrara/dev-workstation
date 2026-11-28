@@ -6,6 +6,7 @@
 | Path | Kind | Create | Edit | Purpose |
 |---|---|---|---|---|
 | `.workstation/**` | harness | — | — | Policy, active role and guard state. Changed only by scripts or humans. |
+| `.git/**` | harness | — | — | Git internals (hooks, config, refs). Never written by agents. |
 | `.claude/hooks/**` | harness | — | — | Hook scripts. Agents cannot weaken their own harness. |
 | `.claude/settings.json` | harness | — | — | Hook registration. Agents cannot weaken their own harness. |
 | `.claude/skills/**` | harness | — | — | Workstation skills (/work-card). Agents cannot rewrite their own pipeline. |
@@ -38,6 +39,14 @@
 - `doc-sync`: applies proposed shared-doc changes, one card at a time.
 
 Set with `node scripts/set-role.mjs <role> [ID]`.
+
+## Git scope
+
+- Protected (agents never write, commit, merge into or push): `main`, `master`, `develop`, `release/*`, `hotfix/*`
+- Work branches (agents may write): `feature/*`, `fix/*`, `chore/*`, `card/*`
+- A card writes, commits and pushes only on `card/{id}`, in its worktree `../{repo}.worktrees/{id}` (`node scripts/start-card.mjs`).
+- Any other branch, or a detached HEAD, is read-only for agents. Force pushes, --no-verify, git config changes and history rewrites are human-only.
+- Agents work and commit locally only. Pushing, remote changes and GitHub writes are the human's.
 
 ## Loop guard
 

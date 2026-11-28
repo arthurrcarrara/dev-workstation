@@ -3,7 +3,7 @@
 //   node scripts/new-card.mjs CARD-12 --type modernize --title "Cart total rewrite"
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { loadProject, logCardEvent } from "../.claude/hooks/lib.mjs";
+import { loadProject, logCardEvent, loadPolicy, gitContext, checkGit } from "../.claude/hooks/lib.mjs";
 
 const args = process.argv.slice(2);
 const id = args[0];
@@ -19,6 +19,11 @@ if (!/^[\w-]+$/.test(id || "") || id === "_TEMPLATE") {
 }
 if (type && !types.includes(type)) {
   console.error(`Unknown type '${type}'. Profile types: ${types.join(", ")}`);
+  process.exit(1);
+}
+const gitReason = checkGit(loadPolicy(root), gitContext(root), "session");
+if (gitReason) {
+  console.error(`${gitReason}\nCards start on their own branch: node scripts/start-card.mjs ${id} --type <type>`);
   process.exit(1);
 }
 const dir = join(root, "cards", id);
