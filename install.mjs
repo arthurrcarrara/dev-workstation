@@ -135,6 +135,7 @@ const projPolicy = JSON.parse(readFileSync(join(W, "policy.json"), "utf8"));
 const newKeys = Object.keys(seedPolicy.loopGuard).filter((k) => !k.startsWith("$") && !(k in (projPolicy.loopGuard || {})));
 const rulesDiffer = JSON.stringify(seedPolicy.rules) !== JSON.stringify(projPolicy.rules);
 if (!projPolicy.knowledge) newKeys.push("knowledge (autoCommit, autoMerge)");
+if (!projPolicy.outside) newKeys.push("outside (claudeMemory, allow)");
 const policyNote = rulesDiffer || newKeys.length
   ? `\n  NOTE: your .workstation/policy.json differs from this harness's default${newKeys.length ? ` (new loopGuard settings use defaults: ${newKeys.join(", ")})` : ""}${rulesDiffer ? " and its rules are older or customized" : ""}.\n        To adopt the default, re-run with --reset-policy (your current one is kept as policy.json.bak).`
   : "";

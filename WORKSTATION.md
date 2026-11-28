@@ -146,6 +146,7 @@ Rules go `draft` → `confirmed` → `locked`. A rule is locked once a recipe th
 - **Decisions:** open ones (DEC) are open to anyone; accepted ones (ADR) are append-only.
 - **Cards:** each card's folder is written only by that card; its log only by scripts.
 - **Business rules:** written by cards or `rule-extractor`.
+- **Outside the project:** nothing, except Claude Code's memory folder for *this* project (`~/.claude/projects/<project>/memory/`), so Claude can remember your preferences and decisions across sessions. Other projects' memory and Claude's settings stay off limits. Extra paths can be allowed in `policy.json` → `outside.allow`.
 - **Code:** only in the checkout of the active card's branch, and only within its claims. Discover cards write none.
 
 ## Git scope
@@ -216,5 +217,5 @@ When it trips, the agent records what it tried in a DEC and asks you. After you'
 install.mjs                     installer
 harness/workstation/            → <project>/.workstation/  (bin, hooks, profiles, templates, seed)
 harness/claude/                 → <project>/.claude/       (skills, agents, settings.hooks.json)
-tests/test-workstation.mjs      end-to-end: installs into a real temp project and exercises everything (123 checks)
+tests/test-workstation.mjs      end-to-end: installs into a real temp project and exercises everything (127 checks)
 ```

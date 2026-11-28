@@ -7,7 +7,7 @@
 // Code is written only in a checkout of the card's branch (a worktree, or the main checkout
 // when that branch is checked out there).
 import { readFileSync, existsSync, appendFileSync, readdirSync, statSync } from "node:fs";
-import { join, relative, isAbsolute, sep, dirname, resolve } from "node:path";
+import { join, relative, isAbsolute, sep, dirname, resolve, basename } from "node:path";
 import { spawnSync } from "node:child_process";
 
 // ---------- basics ----------
@@ -275,9 +275,33 @@ export function checkWrite(root, policy, role, relPath, isEdit) {
 }
 
 // Full decision for a file write at absPath.
+// Writes outside the project that are still allowed (policy.json → outside):
+//   claudeMemory  Claude Code's memory folder for THIS project (~/.claude/projects/<project>/memory/),
+//                 so Claude can remember preferences and decisions across sessions. On by default.
+//   allow         extra absolute globs (~ is expanded), e.g. a scratch folder.
+// Nothing else outside the project is writable: not other projects' memory, not ~/.claude settings.
+export function allowedOutside(root, policy, absPath) {
+  const o = { claudeMemory: true, allow: [], ...(policy.outside || {}) };
+  const home = process.env.HOME || process.env.USERPROFILE || "";
+  const abs = resolve(absPath).split(sep).join("/");
+  if (o.claudeMemory && home) {
+    const projects = join(home, ".claude", "projects").split(sep).join("/") + "/";
+    if (abs.startsWith(projects)) {
+      const [dir, sub] = abs.slice(projects.length).split("/");
+      const enc = (x) => x.replace(/[^a-zA-Z0-9]/g, "-");
+      const mine = dir === enc(resolve(root)) || dir.endsWith("-" + enc(basename(root)));
+      if (mine && sub === "memory") return true;
+    }
+  }
+  return (o.allow || []).some((g) => globToRegex(g.replace(/^~(?=\/|$)/, home.split(sep).join("/"))).test(abs));
+}
+
 export function judgeWrite(root, absPath, isEditFn, extra = () => null) {
   const t = classify(root, absPath);
-  if (t.error) return { reason: t.error, outside: t.outside };
+  if (t.error) {
+    if (t.outside && allowedOutside(root, loadPolicy(root), absPath)) return { reason: null, outside: true, allowedOutside: true };
+    return { reason: t.error, outside: t.outside };
+  }
   const policy = loadPolicy(root);
   const role = currentRole(root);
   const isEdit = isEditFn(t);

@@ -82,6 +82,17 @@ bin("set-role", ["rule-extractor"]);
 expect("rule-extractor writes business rules", 0, write(W("knowledge", "rules", "billing.md")));
 bin("set-role", ["session"]);
 expect("another repository is off limits", 2, write(join(OTHER, "x.js")));
+// Claude Code's memory for THIS project is the one place outside the project agents may write.
+const HOME = join(tmp, "home");
+const memHook = (path) => spawnSync("node", [join(P, ".workstation", "hooks", "boundary-guard.mjs")], {
+  input: JSON.stringify({ session_id: "m", cwd: P, tool_name: "Write", tool_input: { file_path: path, content: "x" } }),
+  env: { ...process.env, CLAUDE_PROJECT_DIR: P, HOME }, encoding: "utf8",
+}).status;
+const mineKey = P.replace(/[^a-zA-Z0-9]/g, "-");
+expect("Claude may write its memory for this project", 0, memHook(join(HOME, ".claude", "projects", mineKey, "memory", "MEMORY.md")));
+expect("but not another project's memory", 2, memHook(join(HOME, ".claude", "projects", "-somewhere-else", "memory", "MEMORY.md")));
+expect("nor Claude's own settings", 2, memHook(join(HOME, ".claude", "settings.json")));
+expect("nor other files in this project's Claude folder", 2, memHook(join(HOME, ".claude", "projects", mineKey, "session.jsonl")));
 expect("scratch outside any repo is fine (shell)", 0, bash(`echo x > ${join(tmp, "scratch.txt")}`));
 
 // ---------- starting a card on YOUR branch ----------

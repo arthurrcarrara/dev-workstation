@@ -285,6 +285,11 @@
     "autoCommit": true,
     "autoMerge": "discover"
   },
+  "outside": {
+    "$comment": "Writes outside the project. Everything is blocked except: Claude Code's memory folder for this project (claudeMemory), so Claude can remember preferences and decisions across sessions; and any absolute globs in 'allow' (~ is expanded).",
+    "claudeMemory": true,
+    "allow": []
+  },
   "loopGuard": {
     "$comment": "Trips on real loops, not steady work: the same command repeated with no file changed in between, the same edit made again, a change undone and redone, an unusual number of edits to one code file, or the session's total budget. Edits to workstation documents (cards, recipes, knowledge) never count toward fileEditBudget.",
     "sameCommandMax": 5,
