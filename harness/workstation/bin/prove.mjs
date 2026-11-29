@@ -6,7 +6,7 @@
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { rootOrExit, readRecipe, recipePath, loadProject, currentRole, cardBranch, checkoutOf, ws } from "../hooks/lib.mjs";
+import { rootOrExit, readRecipe, recipePath, loadProject, currentRole, cardBranch, checkoutOf, ws, toolEnv } from "../hooks/lib.mjs";
 
 const args = process.argv.slice(2);
 const opt = (k) => (args.includes(k) ? args[args.indexOf(k) + 1] : undefined);
@@ -32,7 +32,7 @@ if (!r.fm.proof || !existsSync(join(codeRoot, r.fm.proof))) fail(`${id}: proof t
 
 const cmd = proof[level].replaceAll("{file}", r.fm.proof);
 console.log(`$ ${cmd}   (in ${codeRoot})`);
-const passed = spawnSync(cmd, { shell: true, cwd: codeRoot, stdio: "inherit" }).status === 0;
+const passed = spawnSync(cmd, { shell: true, cwd: codeRoot, stdio: "inherit", env: toolEnv(root, codeRoot).env }).status === 0;
 
 if (expectFail) {
   if (passed) fail(`${id}: the proof passed, but it was expected to fail before implementation. The test may not be testing the new behavior.`);

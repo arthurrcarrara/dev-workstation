@@ -39,7 +39,7 @@ Re-running it upgrades the harness and never touches the project's policy, confi
   "proof":   { "unit": "npm test -- {file}", "integration": null, "e2e": "npx playwright test {file}" }
 }
 ```
-Use whatever your stack runs: `pytest {file}`, `go test ./...`, `dotnet test`, `bats {file}`. Proof levels are `unit`, `integration` and `e2e` by default; a stack profile can add its own (e.g. `component` for UI).
+Use whatever your stack runs: `pytest {file}`, `go test ./...`, `dotnet test`, `bats {file}`. Commands run in the card's checkout with its own tools first on `PATH`: `.venv/bin` (or `venv/bin`) and `node_modules/.bin`, when they exist. So `pytest` means the project's virtualenv pytest, with no activation or config change; override the folders with `"toolPaths"` in `config.json`. Proof levels are `unit`, `integration` and `e2e` by default; a stack profile can add its own (e.g. `component` for UI).
 
 To remove it: delete `.workstation/`, `.worktrees/` (after `git worktree prune`), the workstation entries in `.claude/` and the block in `.git/info/exclude`.
 
@@ -217,5 +217,5 @@ When it trips, the agent records what it tried in a DEC and asks you. After you'
 install.mjs                     installer
 harness/workstation/            → <project>/.workstation/  (bin, hooks, profiles, templates, seed)
 harness/claude/                 → <project>/.claude/       (skills, agents, settings.hooks.json)
-tests/test-workstation.mjs      end-to-end: installs into a real temp project and exercises everything (127 checks)
+tests/test-workstation.mjs      end-to-end: installs into a real temp project and exercises everything (128 checks)
 ```

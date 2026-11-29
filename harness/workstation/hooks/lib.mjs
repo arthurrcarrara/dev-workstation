@@ -83,6 +83,20 @@ export function loadProject(root) {
   };
 }
 
+// Environment for sensors and proofs: the checkout's own tool folders go first on PATH, so
+// `pytest`, `ruff`, `eslint`... resolve to the project's virtualenv / node_modules without editing
+// config.json. Folders come from config "toolPaths" (default below), relative to the checkout.
+export const DEFAULT_TOOL_PATHS = [".venv/bin", "venv/bin", ".venv/Scripts", "node_modules/.bin"];
+export function toolEnv(root, checkout) {
+  const { cfg } = loadProject(root);
+  const dirs = (cfg.toolPaths || DEFAULT_TOOL_PATHS).map((d) => join(checkout, d)).filter((d) => existsSync(d));
+  const env = { ...process.env };
+  if (dirs.length) env.PATH = [...dirs, env.PATH || ""].join(process.platform === "win32" ? ";" : ":");
+  const venv = dirs.find((d) => /[\\/](\.?venv)[\\/](bin|Scripts)$/.test(d));
+  if (venv) env.VIRTUAL_ENV = dirname(venv);
+  return { env, dirs };
+}
+
 // Active role. One active card per project at a time. No file = "session".
 export function currentRole(root) {
   const f = ws(root).role;

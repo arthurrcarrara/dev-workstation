@@ -221,6 +221,17 @@ r = bin("check-card", ["CARD-1", "--done"]);
 check("done requires everything locked and tasks done", r.status === 1 && /not locked/.test(r.stdout) && /not done/.test(r.stdout), r.stdout);
 r = bin("run-sensors");
 check("sensors run in the card's worktree", r.status === 0 && r.stdout.includes(WT), r.stdout);
+// Tools from the checkout's virtualenv resolve without editing config.json.
+mkdirSync(join(WT, ".venv", "bin"), { recursive: true });
+writeFileSync(join(WT, ".venv", "bin", "ws-fake-tool"), "#!/bin/sh\necho fake-tool-ran\n", { mode: 0o755 });
+{
+  const cfgPath = W("config.json"), before = readFileSync(cfgPath, "utf8");
+  const c = JSON.parse(before); c.sensors = { test: "ws-fake-tool" }; writeFileSync(cfgPath, JSON.stringify(c));
+  r = bin("run-sensors");
+  check("sensors find tools in the checkout's .venv/bin", r.status === 0 && /fake-tool-ran/.test(r.stdout + r.stderr) && /tools from \.venv\/bin/.test(r.stdout), r.stdout + r.stderr);
+  writeFileSync(cfgPath, before);
+}
+rmSync(join(WT, ".venv"), { recursive: true, force: true });
 
 // ---------- metrics ----------
 bin("card-log", ["CARD-1", "review", "mustFix=1", "round=1"]);
