@@ -1,6 +1,5 @@
 :root{--bg:#F7F7F5;--surface:#FFFFFF;--line:#E4E4E7;--line2:#D4D4D8;--fg:#18181B;--fg2:#3F3F46;--muted:#52525B;--muted2:#71717A;--accent:#2563EB;--accent-fg:#1D4ED8;--accent-bg:#EFF6FF;--accent-ink:#1E40AF;--warn-bg:#FEF3C7;--warn-fg:#92400E;--ok-bg:#F0FDF4;--ok-line:#BBF7D0;--ok-fg:#166534;--bad-bg:#FEF2F2;--bad-fg:#991B1B;--code:#F4F4F5;--lane:#EFEFEC;--purple-bg:#F3E8FF;--purple-fg:#6B21A8;
 --sans:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-@media (prefers-color-scheme:dark){:root{--bg:#0C0A09;--surface:#18181B;--line:#27272A;--line2:#3F3F46;--fg:#F4F4F5;--fg2:#D4D4D8;--muted:#A1A1AA;--muted2:#A1A1AA;--accent:#60A5FA;--accent-fg:#93C5FD;--accent-bg:#172554;--accent-ink:#BFDBFE;--warn-bg:#422006;--warn-fg:#FCD34D;--ok-bg:#052E16;--ok-line:#14532D;--ok-fg:#86EFAC;--bad-bg:#450A0A;--bad-fg:#FCA5A5;--code:#27272A;--lane:#1F1F23;--purple-bg:#3B0764;--purple-fg:#E9D5FF}}
 *{box-sizing:border-box}
 body{margin:0;font:15px/1.5 var(--sans);background:var(--bg);color:var(--fg)}
 a{color:var(--accent-fg)}a:hover{text-decoration:underline}
@@ -97,3 +96,6 @@ a.adr{display:flex;gap:14px;align-items:baseline;padding:13px 16px;background:va
 .empty{color:var(--muted2);font-size:14px}
 .box.done{color:var(--ok-fg)}
 .toast{position:fixed;bottom:20px;right:20px;background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:8px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}.toast.show{opacity:1}
+/* plan phases summary and decision options (Now / Decisions) */
+.phasegrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}.phasegrid>div{border:1px solid var(--line);border-radius:8px;padding:10px}.phasegrid .k{font-size:12px;color:var(--muted)}.phasegrid .v{font-weight:600;font-size:14px}
+.options{display:flex;flex-wrap:wrap;gap:8px}.options button{font:inherit;font-size:13px;padding:8px 12px;min-height:40px;border-radius:8px;border:1px solid var(--line2);background:var(--surface);color:var(--fg);cursor:pointer;text-align:left}.options button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-bg);color:var(--accent-fg)}

@@ -242,7 +242,7 @@ const row = JSON.parse(r.stdout).find((x) => x.id === "CARD-1");
 check("card report counts events", row && row.reviewRounds === 1 && row.mustFix === 1 && row.interventions === 1, r.stdout);
 
 // ---------- console ----------
-writeFileSync(W("knowledge", "decisions", "open", "DEC-002-delimiter.md"), "# DEC-002: CSV delimiter\n\nComma or </script><script>alert(1)</script>?\n");
+writeFileSync(W("knowledge", "decisions", "open", "DEC-002-delimiter.md"), "# DEC-002: CSV delimiter\n\n- **Status:** open\n\n## Question\nComma or </script><script>alert(1)</script>?\n\n## Options\n1. **A:** Comma (spreadsheet default)\n2. **B:** Semicolon\n");
 r = bin("gen-console");
 const con = existsSync(W("state", "console.html")) ? readFileSync(W("state", "console.html"), "utf8") : "";
 const conData = (html) => { try { return JSON.parse(html.match(/<script type="application\/json" id="ws-data">([\s\S]*?)<\/script>/)[1]); } catch { return null; } };
@@ -253,6 +253,8 @@ check("console is one offline file: its styles and script are inlined", !/<(scri
 check("console script parses", (() => { try { new vm.Script(con.match(/<script>([\s\S]*)<\/script>/)[1]); return true; } catch (e) { return false; } })());
 check("console data shows the active card", cd.activeId === "CARD-1" && (cd.cards || []).some((c) => c.id === "CARD-1" && c.branch === "feature/loyalty"));
 check("console asks for the open decision with an answer form", (cd.openDecs || []).some((d) => d.id === "DEC-002") && (cd.steps || []).some((s) => s.decision === "DEC-002"));
+check("console offers the decision's options as choices", JSON.stringify((cd.openDecs || []).find((d) => d.id === "DEC-002")?.options) === JSON.stringify([{ key: "A", text: "Comma (spreadsheet default)" }, { key: "B", text: "Semicolon" }]));
+check("console embeds its font so it looks the same offline on any machine", /@font-face\{font-family:"Inter"[^}]*base64/.test(con));
 check("console lists recipes with status, actor and surface", (cd.recipes || []).some((x) => x.id === "invoice-api/01-create" && x.surface === "api" && x.actor === "client" && !!x.status) && (cd.recipes || []).some((x) => x.status === "locked"));
 check("console carries rules, metrics, settings and boundaries", Array.isArray(cd.rules) && (cd.metrics || []).some((m) => m.id === "CARD-1") && cd.settings && /Workstation index and write boundaries/.test(cd.settings.indexHtml));
 check("console reports the installed workstation version", cd.version && typeof cd.version.commit === "string");

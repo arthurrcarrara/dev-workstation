@@ -126,7 +126,10 @@ const adrs = list(join(K, "decisions", "adr")).map((f) => {
 const openDecs = list(join(K, "decisions", "open")).map((f) => {
   const text = read(join(K, "decisions", "open", f));
   const id = f.match(/^(DEC-\d+)/)?.[1] || f.replace(/\.md$/, "");
-  return { id, file: f, title: titleOf(text, f).replace(/^DEC-\d+:\s*/, ""), raisedBy: field(text, "Raised by"), blocks: cards.filter((c) => c.decisions.includes(id) && c.status !== "done").map((c) => c.id), html: body(text) };
+  const section = (name) => (text.match(new RegExp(`^## ${name}\\s*\\n([\\s\\S]*?)(?=^## |(?![\\s\\S]))`, "m"))?.[1] || "").trim();
+  const options = [...section("Options").matchAll(/^\s*(?:\d+\.|[-*])\s*\*\*([A-Z0-9]+)[:.]?\*\*:?\s*(.+)$/gm)].map((m) => ({ key: m[1], text: m[2].trim() })).filter((o) => !/^\.\.\./.test(o.text));
+  const question = section("Question").split("\n\n")[0].replace(/\n/g, " ").trim();
+  return { id, file: f, title: titleOf(text, f).replace(/^DEC-\d+:\s*/, ""), raisedBy: field(text, "Raised by"), options, question: /^What needs deciding/.test(question) ? "" : question, blocks: cards.filter((c) => c.decisions.includes(id) && c.status !== "done").map((c) => c.id), html: body(text) };
 });
 const debt = list(join(K, "debt")).map((f) => {
   const text = read(join(K, "debt", f));
@@ -202,6 +205,11 @@ if (!cards.length) {
     steps.push({ tone: "info", tag: c.status, title: `${c.id}: ${c.status} (${fin}/${c.tasks.length} tasks)`, body: c.lastReview ? `Last review: ${c.lastReview.mustFix ?? 0} must-fix.` : "Building, one task at a time.", list: done.status !== 0 ? problems(done) : [], card: c.id, actions: [msg("Continue", `Continue ${c.id}.`)] });
   }
 }
+const dayAgo = Date.now() - 3 * 864e5;
+for (const c of cards.filter((c) => c.type === "discover" && c.status === "done" && c.branch && !kPending(c.branch))) {
+  const at = [...c.log].reverse().find((e) => e.event === "done")?.at;
+  if (at && Date.parse(at) > dayAgo) steps.push({ tone: "ok", tag: "Done", title: `${c.id} (discover) finished and its knowledge merged into stable${knowledgeSettings(policy).autoMerge ? " automatically" : ""}.`, card: c.id, actions: [] });
+}
 for (const d of openDecs) steps.push({ tone: "attention", tag: "Open decision", title: d.title, sub: `${d.id}${d.blocks.length ? ` · blocks ${d.blocks.join(", ")}` : ""}`, decision: d.id, actions: [] });
 
 // ---------- health and recent activity ----------
@@ -232,7 +240,11 @@ const data = {
 };
 
 // ---------- page ----------
-const css = readFileSync(join(here, "console-ui.css"), "utf8");
+const fonts = [["Regular", 400], ["Medium", 500], ["SemiBold", 600], ["Bold", 700]]
+  .filter(([n]) => existsSync(join(here, "fonts", `inter-${n}.woff`)))
+  .map(([n, wt]) => `@font-face{font-family:"Inter";font-style:normal;font-weight:${wt};font-display:swap;src:url(data:font/woff;base64,${readFileSync(join(here, "fonts", `inter-${n}.woff`)).toString("base64")}) format("woff")}`)
+  .join(""); // Inter (SIL OFL, see fonts/LICENSE-Inter.txt), embedded so the page looks the same on every machine, offline
+const css = fonts + readFileSync(join(here, "console-ui.css"), "utf8");
 const js = readFileSync(join(here, "console-ui.js"), "utf8");
 const json = JSON.stringify(data).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 const html = `<!DOCTYPE html>

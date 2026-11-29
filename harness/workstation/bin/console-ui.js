@@ -19,7 +19,13 @@
   const typeChip = (t) => chip(t, TYPE_TONE[t] || "t-neutral");
   const statusChip = (s) => chip(s, STATUS_TONE[String(s).toLowerCase()] || "t-neutral");
   const card = (id) => D.cards.find((c) => c.id === id);
-  const when = (iso) => (iso ? iso.slice(5, 16).replace("T", " ") : "");
+  const pad = (n) => String(n).padStart(2, "0");
+  const when = (iso) => {
+    if (!iso) return "";
+    const d = new Date(iso), now = new Date(), hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    return d.toDateString() === now.toDateString() ? hm : `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${hm}`;
+  };
+  const cap = (t) => String(t).charAt(0).toUpperCase() + String(t).slice(1);
   const ago = (iso) => {
     const m = Math.round((Date.now() - new Date(iso)) / 60000);
     return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
@@ -45,7 +51,7 @@
           ${a && a.branch ? `<span class="chip outline">${esc(a.branch)}</span>` : ""}
           <span title="${esc(D.generatedAt)}">Updated ${esc(ago(D.generatedAt))}</span>
           <button type="button" data-act="reload" style="min-height:34px;padding:5px 12px;font-size:13px">Reload</button>
-          <label class="search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg><span class="sr">Search this tab</span><input id="q" type="search" placeholder="Search this tab  /" value="${esc(S.q)}"></label>
+          <label class="search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg><span class="sr">Search</span><input id="q" type="search" placeholder="Search cards, rules, decisions  /" value="${esc(S.q)}"></label>
         </div>
       </div>
       <nav class="tabs" aria-label="Console sections">${TABS.map(([id, label]) => `<a href="#${id}"${S.tab === id ? ' aria-current="page"' : ""}>${esc(label)}${badges[id] ? `<span class="badge">${badges[id]}</span>` : ""}</a>`).join("")}</nav>
@@ -60,12 +66,19 @@
       <h3>${esc(s.title)}</h3>
       ${s.body ? `<p>${esc(s.body)}</p>` : ""}
       ${s.list && s.list.length ? `<ul class="problems">${s.list.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>` : ""}
+      ${s.plan && card(s.plan) && card(s.plan).phases.length ? `<div class="phasegrid">${card(s.plan).phases.map((p) => `<div><div class="k">${esc(p.id)}</div><div class="v">${esc(p.text)}</div></div>`).join("")}</div>` : ""}
+      ${dec && dec.question ? `<p>${esc(dec.question)}</p>` : ""}
+      ${dec ? decisionInput(dec) : ""}
       ${dec ? `<details><summary style="cursor:pointer;font-size:14px;color:var(--muted)">Read ${esc(dec.id)}</summary><div class="prose" style="margin-top:8px;font-size:14px">${dec.html}</div></details>
-        <label class="field">Your decision and why<textarea data-dec="${esc(dec.id)}" placeholder="Your answer for ${esc(dec.id)}, and why"></textarea></label>
         <div class="actions"><button type="button" class="primary" data-answer="${esc(dec.id)}">Copy answer</button><a href="#decisions">Open in Decisions →</a></div>` : ""}
       ${s.actions.map((a, i) => `<div class="act"><span class="k">${esc(a.label)}</span><pre class="msg">${esc(a.text)}</pre><div class="actions">${copyBtn(a.text, i === 0 && s.plan ? "Copy approval" : "Copy", i === 0)}${i === 0 && s.plan ? `<button type="button" data-act="toggle-change" data-card="${esc(s.plan)}">Request changes</button><a href="#card/${esc(s.plan)}">Review the full plan →</a>` : ""}</div></div>`).join("")}
       ${s.plan ? `<div class="hidden" data-change-box="${esc(s.plan)}"><label class="field">What should change in the plan?<textarea data-change="${esc(s.plan)}" placeholder="e.g. Split task 7 into two"></textarea></label><div class="actions" style="margin-top:8px"><button type="button" data-changeplan="${esc(s.plan)}">Copy change request</button></div></div>` : ""}
     </article>`;
+  }
+  function decisionInput(dec) {
+    const opts = dec.options || [];
+    return `${opts.length ? `<div class="options" role="group" aria-label="Options for ${esc(dec.id)}">${opts.map((o) => `<button type="button" data-opt="${esc(o.key)}" data-for="${esc(dec.id)}">${esc(o.key)} · ${esc(o.text.replace(/\s*\(.*\)\s*$/, ""))}</button>`).join("")}</div>` : ""}
+      <label class="field">Your decision and why<textarea data-dec="${esc(dec.id)}" placeholder="${opts.length ? `e.g. ${esc(opts[0].key)}, because …` : `Your answer for ${esc(dec.id)}, and why`}"></textarea></label>`;
   }
   function activePanel() {
     const a = card(D.activeId);
@@ -84,8 +97,9 @@
     return `<div class="cols">
       <section class="grow">
         <div><h1>Now</h1><p class="sub">${attention ? `${attention} thing${attention > 1 ? "s" : ""} need${attention > 1 ? "" : "s"} you.` : "Nothing needs you right now."} Each answer is a message you paste into the Claude session.</p></div>
-        ${D.steps.map(stepHtml).join("")}
-        ${quiet ? `<div class="banner"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"></path></svg><span>All clear. The session will regenerate this page when it needs you.</span></div>` : ""}
+        ${D.steps.filter((s) => s.tone !== "ok").map(stepHtml).join("")}
+        ${D.steps.filter((s) => s.tone === "ok").map((s) => `<div class="banner" data-q><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"></path></svg><span>${esc(s.title)}</span></div>`).join("")}
+        ${quiet && !D.steps.some((s) => s.tone === "ok") ? `<div class="banner"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"></path></svg><span>All clear. The session will regenerate this page when it needs you.</span></div>` : ""}
       </section>
       <aside class="side">
         ${activePanel()}
@@ -149,8 +163,8 @@
         <h1 style="margin-top:6px">${esc(c.title)}</h1>
         <p class="sub" style="font-size:14px">${c.branch ? `Code on <code>${esc(c.branch)}</code>${c.checkout ? ` in <code>${esc(c.checkout.replace(D.root + "/", ""))}</code>` : ""} · knowledge on the same-named branch` : "No branch."}</p></div>
         <div class="actions">${D.cards.length > 1 ? `<label class="sr" for="card-pick">Card</label><select id="card-pick" style="font:inherit;font-size:14px;min-height:42px;border-radius:8px;border:1px solid var(--line2);background:var(--surface);color:var(--fg);padding:0 10px">${[...D.cards].reverse().map((x) => `<option value="${esc(x.id)}"${x.id === c.id ? " selected" : ""}>${esc(x.id)} · ${esc(x.title)}</option>`).join("")}</select>` : ""}
-        ${planStep ? copyBtn(planStep.actions[0].text, "Copy approval", true) : ""}</div></div>
-      <ol class="stepper" aria-label="Stages">${D.stages.map((st, k) => `<li class="${c.status === "done" || k < i ? "done" : k === i ? "now" : ""}">${esc(st)}${c.status === "done" || k < i ? " ✓" : ""}</li>`).join("")}</ol>
+        ${planStep ? copyBtn(planStep.actions[0].text, "Copy approval", true) + `<button type="button" data-act="card-change">Request changes</button>` : ""}</div></div>
+      <ol class="stepper" aria-label="Stages">${D.stages.map((st, k) => `<li class="${c.status === "done" || k < i ? "done" : k === i ? "now" : ""}">${esc(cap(st))}${c.status === "done" || k < i ? " ✓" : ""}</li>`).join("")}</ol>
       <div class="subtabs" role="tablist" aria-label="Card sections">${subs.map(([id, label]) => `<button type="button" role="tab" data-sub="${id}" aria-selected="${S.sub === id}">${esc(label)}</button>`).join("")}</div>
       ${body}`;
   }
@@ -214,7 +228,7 @@
       <section style="display:flex;flex-direction:column;gap:12px"><div class="label">Open · ${D.openDecs.length}</div>
         ${D.openDecs.length ? D.openDecs.map((d) => `<article class="step" data-q><div class="cols">
           <div class="grow" style="gap:10px"><div class="tags"><span class="sub2">${esc(d.id)}</span>${d.blocks.length ? chip(`blocks ${d.blocks.join(", ")}`, "t-warn") : ""}${d.raisedBy ? `<span class="sub2">raised by ${esc(d.raisedBy)}</span>` : ""}</div><h3>${esc(d.title)}</h3><div class="prose" style="font-size:14px">${d.html}</div></div>
-          <div class="side" style="gap:10px"><label class="field">Your decision and why<textarea data-dec="${esc(d.id)}" placeholder="Your answer for ${esc(d.id)}, and why"></textarea></label><button type="button" class="primary" data-answer="${esc(d.id)}">Copy answer for the session</button></div>
+          <div class="side" style="gap:10px">${decisionInput(d)}<button type="button" class="primary" data-answer="${esc(d.id)}">Copy answer for the session</button></div>
         </div></article>`).join("") : `<p class="empty">Nothing open.</p>`}
       </section>
       <section class="cols"><div class="grow" style="gap:10px"><div class="label">Accepted · ${D.adrs.length}</div>
@@ -320,7 +334,7 @@
   };
 
   document.addEventListener("click", (e) => {
-    const t = e.target.closest("[data-copy],[data-answer],[data-changeplan],[data-act],[data-type],[data-sub],[data-doc],[data-rule],[data-adr],[data-file],[data-debt]");
+    const t = e.target.closest("[data-opt],[data-copy],[data-answer],[data-changeplan],[data-act],[data-type],[data-sub],[data-doc],[data-rule],[data-adr],[data-file],[data-debt]");
     if (!t) return;
     const d = t.dataset;
     if (d.copy !== undefined) return copy(d.copy);
@@ -335,6 +349,8 @@
       return copy(`Change the plan for ${d.changeplan}: ${v.trim()}\nThen show me the updated plan for approval.`);
     }
     if (d.act === "reload") return location.reload();
+    if (d.act === "card-change") { S.sub = "plan"; render(); const ta = document.querySelector(`textarea[data-change="${CSS.escape(S.card)}"]`); if (ta) { ta.scrollIntoView({ block: "center" }); ta.focus(); } return; }
+    if (d.opt) { const ta = document.querySelector(`textarea[data-dec="${CSS.escape(d.for)}"]`); if (ta) { if (!ta.value.trim() || /^[A-Z0-9]+, because /.test(ta.value)) ta.value = `${d.opt}, because `; ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } document.querySelectorAll(`[data-for="${CSS.escape(d.for)}"]`).forEach((b) => b.setAttribute("aria-pressed", String(b === t))); return; }
     if (d.act === "toggle-change") { const box = document.querySelector(`[data-change-box="${CSS.escape(d.card)}"]`); if (box) { box.classList.toggle("hidden"); box.querySelector("textarea").focus(); } return; }
     if (d.type) { S.type = d.type; return render(); }
     if (d.sub) { S.sub = d.sub; return render(); }
