@@ -99,3 +99,21 @@ a.adr{display:flex;gap:14px;align-items:baseline;padding:13px 16px;background:va
 /* plan phases summary and decision options (Now / Decisions) */
 .phasegrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}.phasegrid>div{border:1px solid var(--line);border-radius:8px;padding:10px}.phasegrid .k{font-size:12px;color:var(--muted)}.phasegrid .v{font-weight:600;font-size:14px}
 .options{display:flex;flex-wrap:wrap;gap:8px}.options button{font:inherit;font-size:13px;padding:8px 12px;min-height:40px;border-radius:8px;border:1px solid var(--line2);background:var(--surface);color:var(--fg);cursor:pointer;text-align:left}.options button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-bg);color:var(--accent-fg)}
+/* navigation: breadcrumbs, back, row links, pager */
+.crumbs{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:13px;margin-bottom:-6px}.crumbs ol{list-style:none;display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;color:var(--muted)}.crumbs li+li::before{content:"›";margin-right:6px;color:var(--muted2)}.crumbs a{color:var(--muted);text-decoration:none}.crumbs a:hover{color:var(--accent-fg);text-decoration:underline}.crumbs [aria-current]{color:var(--fg);font-weight:600}
+button.back{min-height:32px;padding:4px 12px;font-size:13px;border-radius:999px;border:1px solid var(--line2);background:var(--surface);color:var(--fg);cursor:pointer}button.back:hover{background:var(--code)}
+.rowlink{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 10px;border-bottom:1px solid var(--line);color:var(--fg);text-decoration:none;border-radius:6px}.rowlink:last-child{border-bottom:0}.rowlink:hover{background:var(--code)}.rowlink .l{min-width:0}.rowlink .r{display:flex;align-items:center;gap:8px;flex-shrink:0;color:var(--muted2)}
+.pager{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:24px;padding-top:16px;border-top:1px solid var(--line);font-size:14px}
+.subtabs a{display:inline-block;padding:10px 14px;margin-bottom:-1px;border-bottom:2px solid transparent;color:var(--muted);text-decoration:none;font-weight:500}.subtabs a:hover{color:var(--fg)}.subtabs a[aria-current]{border-color:var(--fg);color:var(--fg);font-weight:600}
+a.pill{text-decoration:none;display:inline-flex;align-items:center}
+.select{font:inherit;font-size:14px;min-height:42px;border-radius:8px;border:1px solid var(--line2);background:var(--surface);color:var(--fg);padding:0 10px}
+.sticky{position:sticky;top:130px}.step.inner{border:0;border-top:1px solid var(--line);border-radius:0;padding:16px 0 4px}
+/* collapsible sections */
+details.fold{border-bottom:1px solid var(--line)}details.fold:last-child{border-bottom:0}
+details.fold>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;padding:12px 4px;font-size:15px;border-radius:6px}details.fold>summary::-webkit-details-marker{display:none}
+details.fold>summary::before{content:"";width:8px;height:8px;border-right:2px solid var(--muted2);border-bottom:2px solid var(--muted2);transform:rotate(-45deg);transition:transform .15s;flex-shrink:0;margin:0 4px}
+details.fold[open]>summary::before{transform:rotate(45deg)}details.fold>summary:hover{background:var(--code)}
+details.fold>.fold-body{padding:2px 4px 14px 22px}
+.prose details.fold.sec>summary{font-size:17px;font-weight:700}.prose details.fold.sec>.fold-body>:first-child{margin-top:0}
+.foldbar{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--muted2)}button.link{background:none;border:0;padding:4px 2px;color:var(--accent-fg);cursor:pointer;font:inherit;font-size:13px;min-height:0}button.link:hover{text-decoration:underline}
+.files li a{display:flex;justify-content:space-between;gap:10px;color:inherit;text-decoration:none;width:100%}
