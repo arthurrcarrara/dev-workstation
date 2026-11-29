@@ -9,7 +9,7 @@ disable-model-invocation: true
 1. Run `node .workstation/bin/gen-console.mjs`. It writes `.workstation/state/console.html`, a self-contained page that is never committed anywhere.
 2. Tell the human, in one or two lines:
    - the path to open in their browser: `<project root>/.workstation/state/console.html`
-   - the first item of its "Next" panel, in your own words (what they need to do now)
+   - the first item of its "Now" tab, in your own words (what they need to do now)
 3. If this session can publish artifacts or pages, offer to publish the console as a private page and keep updating the same one. Don't publish without asking: it contains the project's knowledge (specs, rules, decisions).
 
-The page is static: its buttons copy messages for the human to paste back into this session. When they paste one ("Decision DEC-002: ...", "Plan for CARD-3 approved...", "Change the plan for ..."), act on it like any other instruction.
+The page is static (tabs: Now, Board, Card, Docs, Rules & recipes, Decisions, Changes, Debt, Metrics, Settings; links like `console.html#card/CARD-3` open a tab directly): its buttons copy messages for the human to paste back into this session. When they paste one ("Decision DEC-002: ...", "Plan for CARD-3 approved...", "Change the plan for ..."), act on it like any other instruction.

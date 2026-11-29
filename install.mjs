@@ -55,6 +55,12 @@ for (const d of ["skills", "agents"]) {
   for (const n of readdirSync(join(H, "claude", d))) installedClaude.push(`.claude/${d}/${n}`);
   copyTree(join(H, "claude", d), join(dst, ".claude", d));
 }
+// Which workstation version is installed (shown in the console's Settings tab).
+{
+  const out = (...a) => (git(src, ...a).stdout || "").trim();
+  const version = { ref: out("rev-parse", "--abbrev-ref", "HEAD") || "unknown", commit: out("rev-parse", "--short", "HEAD") || "", dirty: !!out("status", "--porcelain"), installedAt: new Date().toISOString() };
+  writeFileSync(join(W, "bin", "VERSION.json"), JSON.stringify(version, null, 2) + "\n");
+}
 
 // 2. Seeds and data folders (only if missing: the project's own policy, config and knowledge stay).
 const seed = (from, to) => {

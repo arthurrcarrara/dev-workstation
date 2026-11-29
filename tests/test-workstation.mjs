@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 
 const WS = join(fileURLToPath(import.meta.url), "..", "..");
@@ -241,15 +242,21 @@ const row = JSON.parse(r.stdout).find((x) => x.id === "CARD-1");
 check("card report counts events", row && row.reviewRounds === 1 && row.mustFix === 1 && row.interventions === 1, r.stdout);
 
 // ---------- console ----------
-writeFileSync(W("knowledge", "decisions", "open", "DEC-002-delimiter.md"), "# DEC-002: CSV delimiter\n");
+writeFileSync(W("knowledge", "decisions", "open", "DEC-002-delimiter.md"), "# DEC-002: CSV delimiter\n\nComma or </script><script>alert(1)</script>?\n");
 r = bin("gen-console");
 const con = existsSync(W("state", "console.html")) ? readFileSync(W("state", "console.html"), "utf8") : "";
+const conData = (html) => { try { return JSON.parse(html.match(/<script type="application\/json" id="ws-data">([\s\S]*?)<\/script>/)[1]); } catch { return null; } };
+const cd = conData(con) || {};
+if (process.env.WS_CONSOLE_COPY) writeFileSync(process.env.WS_CONSOLE_COPY, con); // for eyeballing the UI
 check("console is generated in state/ (never committed)", r.status === 0 && con.startsWith("<!DOCTYPE html>") && !git(["status", "--porcelain"], W()).stdout.includes("console.html"), r.stderr);
-check("console shows the active card on the board", con.includes('class="card active"') && con.includes("CARD-1"));
-check("console asks for the open decision with an answer form", con.includes("Decide DEC-002") && con.includes('data-answer="DEC-002"'));
-check("console lists recipes with status, actor and surface", con.includes("invoice-api/01-create") && con.includes(">api<") && con.includes("b-locked"));
-check("console shows business rules, metrics and boundaries", con.includes('id="rules"') && con.includes('id="metrics"') && con.includes("Workstation index and write boundaries"));
-check("console escapes content", !con.includes("<script>alert"));
+check("console is one offline file: its styles and script are inlined", !/<(script|link)[^>]+(src|href)=/.test(con) && /<style>[\s\S]+\.tabs/.test(con) && con.includes('"Rules & recipes"'));
+check("console script parses", (() => { try { new vm.Script(con.match(/<script>([\s\S]*)<\/script>/)[1]); return true; } catch (e) { return false; } })());
+check("console data shows the active card", cd.activeId === "CARD-1" && (cd.cards || []).some((c) => c.id === "CARD-1" && c.branch === "feature/loyalty"));
+check("console asks for the open decision with an answer form", (cd.openDecs || []).some((d) => d.id === "DEC-002") && (cd.steps || []).some((s) => s.decision === "DEC-002"));
+check("console lists recipes with status, actor and surface", (cd.recipes || []).some((x) => x.id === "invoice-api/01-create" && x.surface === "api" && x.actor === "client" && !!x.status) && (cd.recipes || []).some((x) => x.status === "locked"));
+check("console carries rules, metrics, settings and boundaries", Array.isArray(cd.rules) && (cd.metrics || []).some((m) => m.id === "CARD-1") && cd.settings && /Workstation index and write boundaries/.test(cd.settings.indexHtml));
+check("console reports the installed workstation version", cd.version && typeof cd.version.commit === "string");
+check("console escapes content", !con.includes("<script>alert") && con.split("</script>").length === 3 && /alert\(1\)/.test(JSON.stringify(cd.openDecs)));
 rmSync(W("knowledge", "decisions", "open", "DEC-002-delimiter.md"));
 expect("agents can't hand-edit the console", 2, write(W("state", "console.html")));
 check("/console skill is installed", existsSync(join(P, ".claude", "skills", "console", "SKILL.md")));
@@ -278,7 +285,7 @@ r = bin("card-log", ["CARD-2", "done"]);
 check("a done discover card merges into stable automatically", /merged into stable/.test(r.stdout) && git(["symbolic-ref", "--short", "HEAD"], W()).stdout.trim() === "main" && existsSync(W("knowledge", "rules", "sync.md")), r.stdout + r.stderr);
 bin("set-role", ["session"]);
 bin("gen-console");
-check("console has nothing left to do for a merged discover card", !/CARD-2 \(discover\) is done/.test(readFileSync(W("state", "console.html"), "utf8")));
+check("console has nothing left to do for a merged discover card", !/CARD-2 \(discover\) is done/.test(JSON.stringify(conData(readFileSync(W("state", "console.html"), "utf8")).steps)));
 
 // With autoMerge off, the console asks you to merge.
 git(["branch", "feature/discover-2", "v1.4.0"]);
@@ -289,7 +296,7 @@ r = bin("card-log", ["CARD-3", "done"]);
 check("autoMerge off: done commits but doesn't merge", /knowledge committed/.test(r.stdout) && !/merged into stable/.test(r.stdout) && git(["symbolic-ref", "--short", "HEAD"], W()).stdout.trim() === "feature/discover-2", r.stdout);
 bin("set-role", ["session"]);
 bin("gen-console");
-check("console tells you to merge a finished discover card's knowledge", /CARD-3 \(discover\) is done: merge its knowledge/.test(readFileSync(W("state", "console.html"), "utf8")));
+check("console tells you to merge a finished discover card's knowledge", /CARD-3 \(discover\) is done: merge its knowledge/.test(JSON.stringify(conData(readFileSync(W("state", "console.html"), "utf8")).steps)));
 check("merge-knowledge still works by hand", bin("merge-knowledge", ["feature/discover-2"]).status === 0 && existsSync(W("knowledge", "rules", "more.md")));
 check("installer flags an older or customized policy", (() => { const pol = JSON.parse(readFileSync(W("policy.json"), "utf8")); pol.rules[0].description = "custom"; writeFileSync(W("policy.json"), JSON.stringify(pol)); const o = sh("node", [join(WS, "install.mjs"), P], WS).stdout; return /--reset-policy/.test(o); })());
 r = sh("node", [join(WS, "install.mjs"), P, "--reset-policy"], WS);

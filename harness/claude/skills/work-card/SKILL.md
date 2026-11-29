@@ -26,7 +26,7 @@ The hooks enforce the boundaries. **A hook denial is an answer, not an obstacle*
 
 Log every stage with `node .workstation/bin/card-log.mjs <ID> stage name=<stage>`. These logs are the pilot's metrics, so log honestly.
 
-**Keep the console current.** After every stage change, and whenever you stop to ask the human something (questions, plan approval, a decision, a loop-guard stop, done), run `node .workstation/bin/gen-console.mjs`. Then point them to `.workstation/state/console.html`: its "Next" panel shows what you need from them, with messages they can copy back to you.
+**Keep the console current.** After every stage change, and whenever you stop to ask the human something (questions, plan approval, a decision, a loop-guard stop, done), run `node .workstation/bin/gen-console.mjs`. Then point them to `.workstation/state/console.html`: its "Now" tab shows what you need from them, with messages they can copy back to you.
 
 ## 0. Preconditions
 
@@ -112,7 +112,7 @@ Log `stage name=close`.
 **Everything stays local.** Don't push, open PRs or write to GitHub: that's the human's, and the hooks block it. End by telling the human:
 - the branch and checkout are committed and ready to review and push, with `pr.md` as the description
 - what happens to the card's knowledge: with the default `knowledge.autoMerge: "discover"`, a discover card's knowledge merged into stable automatically when you logged `done` (card-log prints the result). Other cards wait: after the code is merged, the human runs `! node .workstation/bin/merge-knowledge.mjs <branch>` (or `--discard` if the code was abandoned).
-- Regenerate the console: its "Next" panel shows them exactly these steps.
+- Regenerate the console: its "Now" tab shows them exactly these steps.
 
 ## If something goes wrong
 
