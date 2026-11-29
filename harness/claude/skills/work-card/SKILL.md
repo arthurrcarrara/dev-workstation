@@ -28,6 +28,8 @@ Log every stage with `node .workstation/bin/card-log.mjs <ID> stage name=<stage>
 
 **Keep the console current.** After every stage change, and whenever you stop to ask the human something (questions, plan approval, a decision, a loop-guard stop, done), run `node .workstation/bin/gen-console.mjs`. Then point them to `.workstation/state/console.html`: its "Now" tab shows what you need from them, with messages they can copy back to you.
 
+**The console can speak for the human.** A message that starts "From the human, via the workstation console" comes from them through `serve.mjs` (delivered by the inbox hook): treat each item exactly like something they typed, in order. If they approved the plan there, `plan-approved` is already in the card's log: don't log it again, build. Their verdicts on specs, plans, docs, ADRs, rules, recipes and diagrams are recorded in `.workstation/reviews/<kind>/<id>.jsonl` (approve / changes / comment): read them with the Read tool when you need to know what was approved; never write them. "Please change X: ..." is a change request on something you wrote: change it, then regenerate the console. When you document a flow, a sequence between components or a state model, write it as a mermaid `sequenceDiagram` or `flowchart` block so the human can review it as a picture.
+
 ## 0. Preconditions
 
 - **Git scope:** the card is bound to the feature branch in its spec (`branch:`), and code is written only in that branch's checkout (`git worktree list` shows where). Protected branches, other branches, other repos and the main checkout (unless it's on that branch) are off limits; the hooks enforce it. If `.workstation/cards/<ID>/` doesn't exist, go to "No card yet".

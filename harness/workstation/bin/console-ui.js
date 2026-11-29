@@ -1,7 +1,8 @@
 /* Workstation console UI. Renders the embedded data (#ws-data) into tabs. No network access. */
 (() => {
   "use strict";
-  const D = JSON.parse(document.getElementById("ws-data").textContent);
+  let D = JSON.parse(document.getElementById("ws-data").textContent);
+  const LIVE = !!D.serve; // served by serve.mjs: buttons act directly instead of copying messages
   const app = document.getElementById("app");
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const ALL_STAGES = [...D.stages, "done"];
@@ -32,8 +33,34 @@
   const stageIdx = (s) => Math.max(0, D.stages.indexOf(s));
   const empty = (text) => `<div class="panel dashed">${esc(text)}</div>`;
   const recipe = (id) => D.recipes.find((r) => r.id === id);
-  const attention = D.steps.filter((s) => s.tone === "attention").length;
-  const badges = { now: attention, decisions: D.openDecs.length, debt: D.debt.filter((d) => d.status === "open").length };
+  const attn = () => D.steps.filter((s) => s.tone === "attention").length;
+  const pendingInbox = () => (D.inbox || []).filter((i) => i.status === "pending");
+  const badgesOf = () => ({ now: attn(), decisions: D.openDecs.length, debt: D.debt.filter((d) => d.status === "open").length });
+
+  // ---------- reviews: your verdict on a spec, plan, doc, ADR, rule, recipe, diagram or debt item ----------
+  const reviewsOf = (kind, id) => (D.reviews || {})[`${kind}:${id}`] || [];
+  const VERDICT = { approve: ["Approved", "t-ok"], changes: ["Changes requested", "t-warn"], comment: ["Commented", "t-neutral"], answer: ["Answered", "t-accent"] };
+  function reviewStatus(kind, id) {
+    const last = reviewsOf(kind, id).filter((r) => VERDICT[r.verdict]).pop();
+    if (!last) return chip("Not reviewed", "t-neutral");
+    const [label, tone] = VERDICT[last.verdict];
+    return `<span class="chip ${tone}" title="${esc(last.note || "")}">${esc(label)} · ${esc(when(last.at))}</span>`;
+  }
+  // compact = one line for table rows; otherwise a bar with Approve / Request changes / Comment.
+  function reviewBar(kind, id, label, compact = false) {
+    const data = `data-rv-kind="${esc(kind)}" data-rv-id="${esc(id)}" data-rv-label="${esc(label)}"`;
+    const hist = reviewsOf(kind, id);
+    return `<div class="review${compact ? " compact" : ""}" ${data}>
+      <div class="rvrow">${reviewStatus(kind, id)}
+        <button type="button" class="${compact ? "sm" : "primary sm"}" data-review="approve">${LIVE ? "Approve" : "Copy approval"}</button>
+        <button type="button" class="sm" data-review-open="changes">Request changes</button>
+        ${compact ? "" : `<button type="button" class="sm" data-review-open="comment">Comment</button>`}
+        ${hist.length && !compact ? `<details class="rvhist"><summary>History · ${hist.length}</summary><ol class="plain recent">${[...hist].reverse().map((r) => `<li><span class="when">${esc(when(r.at))}</span><span>${esc((VERDICT[r.verdict] || [r.verdict])[0])}${r.note ? `: ${esc(r.note)}` : ""}</span></li>`).join("")}</ol></details>` : ""}
+      </div>
+      <div class="rvbox hidden"><textarea placeholder="What should change, and why?"></textarea><div class="actions"><button type="button" class="primary sm" data-review-send>${LIVE ? "Send" : "Copy message"}</button><button type="button" class="sm" data-review-cancel>Cancel</button></div></div>
+    </div>`;
+  }
+  const reviewMessage = (verdict, label, note) => (verdict === "approve" ? `I approved ${label}.${note ? ` ${note}` : ""}` : verdict === "changes" ? `Please change ${label}: ${note}` : `A comment on ${label}: ${note}`);
 
   // ---------- header ----------
   function header() {
@@ -47,12 +74,12 @@
         <div class="meta">
           ${a ? `<a class="chip t-accent" href="#card/${esc(a.id)}" style="text-decoration:none">${esc(a.id)} · ${esc(a.status)}</a>` : chip(D.role === "session" ? "no active card" : D.role)}
           ${a && a.branch ? `<span class="chip outline">${esc(a.branch)}</span>` : ""}
-          <span title="${esc(D.generatedAt)}">Updated ${esc(ago(D.generatedAt))}</span>
-          <button type="button" data-act="reload" style="min-height:34px;padding:5px 12px;font-size:13px">Reload</button>
+          ${LIVE ? `<span class="live" title="Connected to serve.mjs: changes appear as they happen"><span class="dot"></span>Live</span>` : `<span title="${esc(D.generatedAt)}">Updated ${esc(ago(D.generatedAt))}</span>
+          <button type="button" data-act="reload" style="min-height:34px;padding:5px 12px;font-size:13px">Reload</button>`}
           <label class="search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg><span class="sr">Search</span><input id="q" type="search" placeholder="Search cards, rules, decisions  /" value="${esc(S.q)}"></label>
         </div>
       </div>
-      <nav class="tabs" aria-label="Console sections">${TABS.map(([id, label]) => `<a href="#${id}"${S.tab === id ? ' aria-current="page"' : ""}>${esc(label)}${badges[id] ? `<span class="badge">${badges[id]}</span>` : ""}</a>`).join("")}</nav>
+      <nav class="tabs" aria-label="Console sections">${TABS.map(([id, label]) => `<a href="#${id}"${S.tab === id ? ' aria-current="page"' : ""}>${esc(label)}${badgesOf()[id] ? `<span class="badge">${badgesOf()[id]}</span>` : ""}</a>`).join("")}</nav>
     </header>`;
   }
 
@@ -68,10 +95,25 @@
       ${dec && dec.question ? `<p>${esc(dec.question)}</p>` : ""}
       ${dec ? decisionInput(dec) : ""}
       ${dec ? `<details><summary style="cursor:pointer;font-size:14px;color:var(--muted)">Read ${esc(dec.id)}</summary><div class="prose" style="margin-top:8px;font-size:14px">${dec.html}</div></details>
-        <div class="actions"><button type="button" class="primary" data-answer="${esc(dec.id)}">Copy answer</button><a href="#decisions/${esc(dec.id)}">Open decision →</a></div>` : ""}
-      ${s.actions.map((a, i) => `<div class="act"><span class="k">${esc(a.label)}</span><pre class="msg">${esc(a.text)}</pre><div class="actions">${copyBtn(a.text, i === 0 && s.plan ? "Copy approval" : "Copy", i === 0)}${i === 0 && s.plan ? `<button type="button" data-act="toggle-change" data-card="${esc(s.plan)}">Request changes</button><a href="#card/${esc(s.plan)}">Review the full plan →</a>` : ""}</div></div>`).join("")}
-      ${s.plan ? `<div class="hidden" data-change-box="${esc(s.plan)}"><label class="field">What should change in the plan?<textarea data-change="${esc(s.plan)}" placeholder="e.g. Split task 7 into two"></textarea></label><div class="actions" style="margin-top:8px"><button type="button" data-changeplan="${esc(s.plan)}">Copy change request</button></div></div>` : ""}
+        <div class="actions"><button type="button" class="primary" data-answer="${esc(dec.id)}">${LIVE ? "Send answer" : "Copy answer"}</button><a href="#decisions/${esc(dec.id)}">Open decision →</a></div>` : ""}
+      ${s.actions.map((a, i) => actionHtml(s, a, i)).join("")}
+      ${s.plan ? `<div class="hidden" data-change-box="${esc(s.plan)}"><label class="field">What should change in the plan?<textarea data-change="${esc(s.plan)}" placeholder="e.g. Split task 7 into two"></textarea></label><div class="actions" style="margin-top:8px"><button type="button" data-changeplan="${esc(s.plan)}">${LIVE ? "Send change request" : "Copy change request"}</button></div></div>` : ""}
     </article>`;
+  }
+  // One suggested action of a step. Live: things the server can do become buttons that do them;
+  // messages for Claude get "Send". Commands that stay yours (like git push) are always copied.
+  function actionHtml(s, a, i) {
+    const t = a.text, extra = i === 0 && s.plan ? `<button type="button" data-act="toggle-change" data-card="${esc(s.plan)}">Request changes</button><a href="#card/${esc(s.plan)}">Review the full plan →</a>` : "";
+    let btn = copyBtn(t, i === 0 && s.plan ? "Copy approval" : "Copy", i === 0);
+    if (LIVE) {
+      const merge = t.match(/merge-knowledge\.mjs\s+(\S+)(\s+--discard)?/);
+      if (/reset-guard\.mjs/.test(t)) btn = `<button type="button" class="primary" data-act="reset-guard">Reset the loop guard</button>`;
+      else if (merge) btn = `<button type="button" class="${merge[2] ? "" : "primary"}" data-merge="${esc(merge[1])}"${merge[2] ? " data-discard" : ""}>${merge[2] ? "Discard it" : "Merge into stable"}</button>`;
+      else if (s.plan && i === 0) btn = `<button type="button" class="primary" data-approve-plan="${esc(s.plan)}">Approve plan</button>`;
+      else if (a.kind === "message") btn = `<button type="button" class="${i === 0 ? "primary" : ""}" data-send="${esc(t)}">Send to the session</button>${copyBtn(t)}`;
+      if (a.kind !== "terminal" || /reset-guard|merge-knowledge/.test(t)) return `<div class="act"><span class="k">${esc(a.label)}</span>${a.kind === "message" && !(s.plan && i === 0) ? `<pre class="msg">${esc(t)}</pre>` : ""}<div class="actions">${btn}${extra}</div></div>`;
+    }
+    return `<div class="act"><span class="k">${esc(a.label)}</span><pre class="msg">${esc(t)}</pre><div class="actions">${btn}${extra}</div></div>`;
   }
   function decisionInput(dec) {
     const opts = dec.options || [];
@@ -92,14 +134,20 @@
   }
   function viewNow() {
     const quiet = !D.steps.some((s) => s.tone === "attention");
+    const pend = pendingInbox(), recentIn = (D.inbox || []).filter((i) => i.status === "delivered").slice(-4).reverse();
     return `<div class="cols">
       <section class="grow">
-        <div><h1>Now</h1><p class="sub">${attention ? `${attention} thing${attention > 1 ? "s" : ""} need${attention > 1 ? "" : "s"} you.` : "Nothing needs you right now."} Each answer is a message you paste into the Claude session.</p></div>
+        <div><h1>Now</h1><p class="sub">${attn() ? `${attn()} thing${attn() > 1 ? "s" : ""} need${attn() > 1 ? "" : "s"} you.` : "Nothing needs you right now."} ${LIVE ? "What you do here goes straight to the Claude session." : "Each answer is a message you paste into the Claude session."}</p></div>
         ${D.steps.filter((s) => s.tone !== "ok").map(stepHtml).join("")}
         ${D.steps.filter((s) => s.tone === "ok").map((s) => `<div class="banner" data-q><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"></path></svg><span>${esc(s.title)}</span></div>`).join("")}
         ${quiet && !D.steps.some((s) => s.tone === "ok") ? `<div class="banner"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"></path></svg><span>All clear. The session will regenerate this page when it needs you.</span></div>` : ""}
       </section>
       <aside class="side">
+        ${LIVE ? `<section class="panel"><div class="label">To the session</div>
+          ${pend.length ? `<ul class="plain inbox" style="margin-top:10px">${pend.map((i) => `<li><span class="chip t-warn">waiting</span><span class="txt">${esc(i.message.split("\n")[0])}</span><button type="button" class="link" data-withdraw="${esc(i.id)}">Withdraw</button></li>`).join("")}</ul><p class="empty" style="font-size:12px;margin:8px 0 0">Delivered when Claude finishes its current step, or with your next message in the session.</p>` : `<p class="empty" style="margin:8px 0 0;font-size:13px">Nothing waiting.</p>`}
+          ${recentIn.length ? `<details class="rvhist" style="margin-top:8px"><summary>Delivered · ${recentIn.length}</summary><ol class="plain recent">${recentIn.map((i) => `<li><span class="when">${esc(when(i.deliveredAt))}</span><span>${esc(i.message.split("\n")[0])}</span></li>`).join("")}</ol></details>` : ""}
+          <label class="field" style="margin-top:12px">Message the session<textarea id="msg-session" placeholder="e.g. Use the existing logger in task 3"></textarea></label>
+          <div class="actions" style="margin-top:8px"><button type="button" data-act="send-message">Send</button></div></section>` : ""}
         ${activePanel()}
         <section class="panel"><div class="label">Health</div><ul class="plain" style="margin-top:10px">${D.health.map((h) => `<li class="kvrow"><span>${esc(h.label)}</span><span class="v-${esc(h.tone)}" style="text-align:right">${esc(h.value)}</span></li>`).join("")}</ul></section>
         <section class="panel"><div class="label">Recent</div>${D.recent.length ? `<ol class="plain recent" style="margin-top:10px">${D.recent.map((r) => `<li data-q><span class="when">${esc(when(r.at))}</span><span><a href="#card/${esc(r.card)}">${esc(r.card)}</a> · ${esc(r.text)}</span></li>`).join("")}</ol>` : `<p class="empty">No activity yet.</p>`}</section>
@@ -193,8 +241,9 @@
         ${c.docs.plan ? `<section class="panel">${fold(`${base}/plan-doc`, "<b>Plan document</b>", prose(c.docs.plan, `${base}/plan-doc`), false)}</section>` : ""}
         ${c.docs["doc-changes"] ? `<section class="panel">${fold(`${base}/doc-changes`, "<b>Documentation changes</b>", prose(c.docs["doc-changes"], `${base}/doc-changes`), false)}</section>` : ""}</section>
         <aside class="side"><section class="panel"><h2>Phases</h2>${c.phases.length ? `<ul class="plain">${c.phases.map((p) => `<li><b>${esc(p.id)}</b>: ${esc(p.text)}</li>`).join("")}</ul>` : `<p class="empty">Not planned yet.</p>`}</section>
-        ${planStep ? `<section class="panel"><label class="field">What should change in the plan?<textarea data-change="${esc(c.id)}" placeholder="e.g. Split task 7 into two"></textarea></label><div class="actions" style="margin-top:10px"><button type="button" data-changeplan="${esc(c.id)}">Copy change request</button></div></section>` : ""}</aside></div>`;
-    } else if (sub === "spec") body = c.docs.spec ? `<section class="panel">${foldBar()}${prose(c.docs.spec, `${base}/spec`)}</section>` : empty("No spec yet.");
+        ${planStep ? `<section class="panel"><label class="field">What should change in the plan?<textarea data-change="${esc(c.id)}" placeholder="e.g. Split task 7 into two"></textarea></label><div class="actions" style="margin-top:10px"><button type="button" data-changeplan="${esc(c.id)}">${LIVE ? "Send change request" : "Copy change request"}</button></div></section>` : ""}
+        ${c.planApproved ? `<section class="panel"><div class="label" style="margin-bottom:8px">Plan</div>${reviewStatus("plan", c.id).replace("Not reviewed", "Approved in the session")}</section>` : ""}</aside></div>`;
+    } else if (sub === "spec") body = c.docs.spec ? `<section class="panel">${reviewBar("spec", c.id, `the spec for ${c.id}`)}${foldBar()}${prose(c.docs.spec, `${base}/spec`)}</section>` : empty("No spec yet.");
     else if (sub === "claims") body = c.claims.length ? `<section class="panel"><p class="empty" style="margin:0 0 12px">The card may only write these paths in its checkout. Everything else stays read-only.</p><ul class="claims">${c.claims.map((g) => `<li data-q>${esc(g)}</li>`).join("")}</ul></section>` : empty(c.type === "discover" ? "Discover cards write no code, so they have no claims." : "No claims yet: nothing in the code is writable for this card.");
     else if (sub === "recipes") body = `<section class="panel">${fold(`${base}/delivers`, `<b>Delivers · ${c.recipes.length}</b>`, recipeTable(c.recipes))}${fold(`${base}/keeps`, `<b>Keeps (must not break) · ${c.keeps.length}</b>`, recipeTable(c.keeps), c.keeps.length > 0)}</section>`;
     else if (sub === "log") {
@@ -209,7 +258,7 @@
         <h1 style="margin-top:6px">${esc(c.title)}</h1>
         <p class="sub" style="font-size:14px">${c.branch ? `Code on <code>${esc(c.branch)}</code>${c.checkout ? ` in <code>${esc(c.checkout.replace(D.root + "/", ""))}</code>` : ""} · knowledge on the same-named branch` : "No branch."}</p></div>
         <div class="actions">${D.cards.length > 1 ? `<label class="sr" for="card-pick">Card</label><select id="card-pick" class="select">${[...D.cards].reverse().map((x) => `<option value="${esc(x.id)}"${x.id === c.id ? " selected" : ""}>${esc(x.id)} · ${esc(x.title)}</option>`).join("")}</select><a href="#card/all">All cards</a>` : ""}
-        ${planStep ? copyBtn(planStep.actions[0].text, "Copy approval", true) + `<button type="button" data-act="card-change" data-card="${esc(c.id)}">Request changes</button>` : ""}</div></div>
+        ${planStep ? (LIVE ? `<button type="button" class="primary" data-approve-plan="${esc(c.id)}">Approve plan</button>` : copyBtn(planStep.actions[0].text, "Copy approval", true)) + `<button type="button" data-act="card-change" data-card="${esc(c.id)}">Request changes</button>` : ""}</div></div>
       <ol class="stepper" aria-label="Stages">${D.stages.map((st, k) => `<li class="${c.status === "done" || k < i ? "done" : k === i ? "now" : ""}">${esc(cap(st))}${c.status === "done" || k < i ? " ✓" : ""}</li>`).join("")}</ol>
       <nav class="subtabs" aria-label="Card sections">${subs.map(([id, label]) => `<a href="${base}/${id}"${sub === id ? ' aria-current="page"' : ""}>${esc(label)}</a>`).join("")}</nav>
       ${body}`;
@@ -224,7 +273,7 @@
         <div><div class="label" style="margin-bottom:6px">Accepted decisions</div>${D.adrs.map((a) => `<a href="#decisions/${enc(a.id)}"><span class="mono" style="color:var(--muted2)">${esc(a.id)}</span> ${esc(a.title)}</a>`).join("") || `<p class="empty">None yet.</p>`}</div>
         <p class="empty" style="font-size:12px">Showing the knowledge repo on <code>${esc(D.kBranch || "?")}</code>. <a href="#changes">See what changed</a>.</p>
       </nav>
-      <article class="grow panel" style="padding:28px 32px">${d ? `<div class="headrow" style="margin-bottom:8px"><h1>${esc(d.title)}</h1><span class="mono" style="color:var(--muted2);font-size:12px">${esc(d.path)}</span></div>${foldBar()}${prose(d.html, `#docs/${d.id}`)}` : `<p class="empty">No brief yet. A card writes it as it learns the project.</p>`}</article>
+      <article class="grow panel" style="padding:28px 32px">${d ? `<div class="headrow" style="margin-bottom:8px"><h1>${esc(d.title)}</h1><span class="mono" style="color:var(--muted2);font-size:12px">${esc(d.path)}</span></div>${reviewBar("doc", d.path, `${d.title} (${d.path})`)}${foldBar()}${prose(d.html, `#docs/${d.id}`)}` : `<p class="empty">No brief yet. A card writes it as it learns the project.</p>`}</article>
     </div>`;
   }
 
@@ -241,7 +290,7 @@
     const proofs = rs.filter((r) => r.proof);
     const locked = rs.length && rs.every((r) => r.status === "locked");
     const decLink = (x) => (x.startsWith("ADR") ? `<a href="#decisions/${enc(x)}">${esc(x)}</a>` : D.openDecs.some((o) => o.id === x) ? `<a href="#decisions/${enc(x)}">${esc(x)}</a> (open)` : esc(x));
-    return `<div class="label">Trace · ${esc(ruleId)}</div><p style="margin:8px 0 12px;font-size:14px">${esc(row.rule)}</p>
+    return `<div class="label">Trace · ${esc(ruleId)}</div><p style="margin:8px 0 12px;font-size:14px">${esc(row.rule)}</p>${reviewBar("rule", ruleId, `rule ${ruleId} ("${row.rule}")`)}
       <ol class="trace">
         <li><div class="k">Source</div>${esc(row.source || "—")}</li>
         <li><div class="k">Decided in</div>${decs.length || adrs.length ? [...decs.map(decLink), ...adrs.map((a) => decLink(a.id))].join(" → ") : "—"}</li>
@@ -250,6 +299,12 @@
         <li><div class="k">Delivered by</div>${cs.length ? cs.map((c) => `<a href="#card/${esc(c.id)}">${esc(c.id)} · ${esc(c.title)}</a>`).join("<br>") : "—"}</li>
       </ol>
       <div style="margin-top:12px">${locked ? `<div class="banner" style="padding:8px 10px;font-size:12px">Locked: every recipe that proves it passes its test.</div>` : rs.length ? `<div class="chip t-warn" style="white-space:normal;line-height:1.45;padding:8px 10px;border-radius:8px">Locks when ${rs.map((r) => esc(r.id)).join(", ")} pass their tests.</div>` : ""}</div>`;
+  }
+  // A generated diagram of a flow's steps, so the flow itself can be reviewed and approved.
+  function flowDiagramSrc(f, rs) {
+    const q = (t) => String(t).replace(/"/g, "'");
+    const lines = ["flowchart LR", ...rs.map((r, k) => `  s${k}["${q(`${r.step} · ${r.title}`)}${r.actor || r.surface ? `<br>${q([r.actor, r.surface].filter(Boolean).join(" · "))}` : ""}"]`), ...rs.slice(1).map((_, k) => `  s${k} --> s${k + 1}`)];
+    return `<pre class="diagram-src" data-lang="mermaid" data-review-id="flow:${esc(f)}" data-review-label="the ${esc(f)} flow diagram"><code>${esc(lines.join("\n"))}</code></pre>`;
   }
   function viewRules() {
     const sel = S.arg && allRows().some((x) => x.id === S.arg) ? S.arg : null;
@@ -262,7 +317,8 @@
           const rs = D.recipes.filter((r) => r.flow === f);
           const n = (s) => rs.filter((r) => r.status === s).length;
           return `<section class="panel">${fold(`#rules/flow/${f}`, `<b>Recipes · ${esc(f)}</b> <span class="empty" style="font-size:13px">· ${rs.length} · ${n("locked")} locked · ${n("confirmed")} confirmed · ${n("draft")} draft</span>`,
-            `<div class="scroll"><table><thead><tr><th>Step</th><th>Recipe</th><th>Actor · surface</th><th>Rules</th><th>Status</th><th>Proof</th></tr></thead><tbody>${rs.map((r) => `<tr data-q><td>${esc(r.step)}</td><td>${esc(r.title)}${r.open.length ? ` <span class="chip t-warn">${esc(r.open.join(", "))}</span>` : ""}</td><td>${esc([r.actor, r.surface].filter(Boolean).join(" · ") || "—")}</td><td class="mono">${(r.rules || []).map((x) => { const full = allRows().find((y) => y.id === x || y.id.endsWith(`-${x}`)); return full ? `<a href="#rules/${enc(full.id)}">${esc(x)}</a>` : esc(x); }).join(", ") || "—"}</td><td>${statusChip(r.status)}</td><td>${r.proof ? `<span class="mono">${esc(r.proof)}</span>` : "—"}</td></tr>`).join("")}</tbody></table></div>`, flows.length <= 3)}</section>`;
+            `<div class="scroll"><table><thead><tr><th>Step</th><th>Recipe</th><th>Actor · surface</th><th>Rules</th><th>Status</th><th>Proof</th><th>Your review</th></tr></thead><tbody>${rs.map((r) => `<tr data-q><td>${esc(r.step)}</td><td>${esc(r.title)}${r.open.length ? ` <span class="chip t-warn">${esc(r.open.join(", "))}</span>` : ""}</td><td>${esc([r.actor, r.surface].filter(Boolean).join(" · ") || "—")}</td><td class="mono">${(r.rules || []).map((x) => { const full = allRows().find((y) => y.id === x || y.id.endsWith(`-${x}`)); return full ? `<a href="#rules/${enc(full.id)}">${esc(x)}</a>` : esc(x); }).join(", ") || "—"}</td><td>${statusChip(r.status)}</td><td>${r.proof ? `<span class="mono">${esc(r.proof)}</span>` : "—"}</td><td>${reviewBar("recipe", r.id, `recipe ${r.id} ("${r.title}")`, true)}</td></tr>`).join("")}</tbody></table></div>
+            <div class="flowdiagram">${flowDiagramSrc(f, rs)}</div>`, flows.length <= 3)}</section>`;
         }).join("") : empty("No recipes yet. /extract-recipes or a card's intake writes them.")}
       </section>
       <aside class="side"><section class="panel sticky">${trace(sel)}</section></aside></div>`;
@@ -281,13 +337,13 @@
     const k = D.adrs.indexOf(a), prev = D.adrs[k - 1], next = D.adrs[k + 1];
     return crumbs([["Decisions", "#decisions"], [`${a.id} · ${a.title}`]]) + `<div class="cols">
       <article class="grow panel" style="padding:28px 32px"><div class="tags" style="display:flex;gap:8px;align-items:center"><span class="mono" style="color:var(--muted)">${esc(a.id)}</span>${statusChip(a.status || "accepted")}</div>
-        <h1 style="margin:6px 0 10px">${esc(a.title)}</h1>${foldBar()}${prose(a.html, `#decisions/${a.id}`)}
+        <h1 style="margin:6px 0 10px">${esc(a.title)}</h1>${reviewBar("adr", a.id, `${a.id} (${a.title})`)}${foldBar()}${prose(a.html, `#decisions/${a.id}`)}
         <nav class="pager">${prev ? `<a href="#decisions/${enc(prev.id)}">← ${esc(prev.id)} · ${esc(prev.title)}</a>` : "<span></span>"}${next ? `<a href="#decisions/${enc(next.id)}">${esc(next.id)} · ${esc(next.title)} →</a>` : ""}</nav></article>
       <aside class="side">${adrHistory(a)}</aside></div>`;
   }
   function openDecBody(d) {
     return `<div class="cols"><div class="grow" style="gap:10px">${d.question ? `<p style="margin:0">${esc(d.question)}</p>` : ""}${fold(`#decisions/${d.id}/full`, "Read the full question", prose(d.html, `#decisions/${d.id}/doc`, "font-size:14px"), false)}</div>
-      <div class="side" style="gap:10px">${decisionInput(d)}<button type="button" class="primary" data-answer="${esc(d.id)}">Copy answer for the session</button></div></div>`;
+      <div class="side" style="gap:10px">${decisionInput(d)}<button type="button" class="primary" data-answer="${esc(d.id)}">${LIVE ? "Send answer to the session" : "Copy answer for the session"}</button></div></div>`;
   }
   function viewDecisions() {
     const a = D.adrs.find((x) => x.id === S.arg);
@@ -316,16 +372,17 @@
           `<ul class="plain files">${fs.map((x) => `<li${x.path === f.path ? ' class="sel"' : ""} data-q><a href="#changes/${enc(x.path)}"><span class="p">${esc(x.path.slice(g === "(root)" ? 0 : g.length + 1))}</span><span>${x.kind === "new, unsaved" ? `<span class="v-warn">unsaved</span>` : `<span class="add-n">+${x.add}</span> <span class="del-n">−${x.del}</span>`}</span></a></li>`).join("")}</ul>`, Object.keys(groups).length <= 4 || fs.includes(f))).join("")}</section>
         <section class="grow panel" style="padding:0;overflow:hidden"><div style="display:flex;justify-content:space-between;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line);font-size:13px"><span class="mono">${esc(f.path)}</span><span class="empty" style="font-size:12px">${esc(f.kind)}</span></div><pre class="diff">${C.diffs[f.path] || ""}</pre></section></div>`;
     }
-    const merges = pend.length ? `<section class="panel"><h2>Waiting to merge into stable · ${pend.length}</h2><ul class="plain">${pend.map((p) => `<li class="kvrow" data-q><span><span class="mono">${esc(p.branch)}</span>${p.card ? ` · <a href="#card/${esc(p.card)}">${esc(p.card)}</a>` : ""}${p.type === "discover" ? " · discover" : " · after its code is merged"}</span>${copyBtn(`! node .workstation/bin/merge-knowledge.mjs ${p.branch}`, "Copy merge command")}</li>`).join("")}</ul></section>` : "";
+    const merges = pend.length ? `<section class="panel"><h2>Waiting to merge into stable · ${pend.length}</h2><ul class="plain">${pend.map((p) => `<li class="kvrow" data-q><span><span class="mono">${esc(p.branch)}</span>${p.card ? ` · <a href="#card/${esc(p.card)}">${esc(p.card)}</a>` : ""}${p.type === "discover" ? " · discover" : " · after its code is merged"}</span>${LIVE ? `<span class="actions"><button type="button" class="primary sm" data-merge="${esc(p.branch)}">Merge into stable</button><button type="button" class="sm" data-merge="${esc(p.branch)}" data-discard>Discard</button></span>` : copyBtn(`! node .workstation/bin/merge-knowledge.mjs ${p.branch}`, "Copy merge command")}</li>`).join("")}</ul></section>` : "";
     return head + body + merges;
   }
 
   // ---------- Debt ----------
   const debtSummary = (d) => `<span class="mono" style="color:var(--muted)">${esc(d.id)}</span> ${d.severity ? chip(d.severity, d.severity === "high" ? "t-bad" : d.severity === "medium" ? "t-warn" : "t-neutral") : ""} <b>${esc(d.title)}</b>`;
-  const debtMeta = (d) => `<dl class="kv">${d.area ? `<dt>Area</dt><dd class="mono">${esc(d.area)}</dd>` : ""}${d.card ? `<dt>Created by</dt><dd><a href="#card/${esc(d.card)}">${esc(d.card)}</a></dd>` : ""}<dt>Status</dt><dd>${statusChip(d.status)}</dd></dl>`;
+  const debtActions = (d) => (LIVE ? `<div class="actions" style="margin-top:10px">${["open", "scheduled", "paid"].filter((x) => x !== d.status).map((x) => `<button type="button" class="sm" data-debt-status="${x}" data-debt="${esc(d.id)}">Mark ${x}</button>`).join("")}</div>` : "");
+  const debtMeta = (d) => `${debtActions(d)}<dl class="kv">${d.area ? `<dt>Area</dt><dd class="mono">${esc(d.area)}</dd>` : ""}${d.card ? `<dt>Created by</dt><dd><a href="#card/${esc(d.card)}">${esc(d.card)}</a></dd>` : ""}<dt>Status</dt><dd>${statusChip(d.status)}</dd></dl>`;
   function viewDebt() {
     const one = D.debt.find((d) => d.id === S.arg);
-    if (one) return crumbs([["Debt", `#debt/${one.status}`], [`${one.id} · ${one.title}`]]) + `<div class="cols"><article class="grow panel" style="padding:28px 32px"><h1 style="margin:0 0 10px">${esc(one.title)}</h1>${prose(one.html, `#debt/${one.id}`)}</article><aside class="side"><section class="panel">${debtMeta(one)}</section></aside></div>`;
+    if (one) return crumbs([["Debt", `#debt/${one.status}`], [`${one.id} · ${one.title}`]]) + `<div class="cols"><article class="grow panel" style="padding:28px 32px"><h1 style="margin:0 0 10px">${esc(one.title)}</h1>${reviewBar("debt", one.id, `${one.id} (${one.title})`)}${prose(one.html, `#debt/${one.id}`)}</article><aside class="side"><section class="panel">${debtMeta(one)}</section></aside></div>`;
     const statuses = ["open", "scheduled", "paid"];
     const st = statuses.includes(S.arg) ? S.arg : "open";
     const rows = D.debt.filter((d) => d.status === st);
@@ -377,9 +434,28 @@
     // Open the sections that contain a match so results aren't hidden inside closed folds.
     if (q) document.querySelectorAll("#main details.fold").forEach((d) => { if (d.textContent.toLowerCase().includes(q)) d.open = true; });
   }
+  // Mermaid blocks in docs (and generated flow diagrams) are drawn, with their source and a review bar.
+  function drawDiagrams() {
+    const count = new Map();
+    const title = (document.querySelector("#main h1") || {}).textContent || "this page";
+    document.querySelectorAll("#main pre.diagram-src").forEach((pre) => {
+      const host = pre.closest("[data-sections]"), key = host ? host.dataset.sections : `#${S.tab}`;
+      const n = (count.get(key) || 0) + 1; count.set(key, n);
+      const src = pre.textContent;
+      let svg = null, err = "";
+      try { svg = window.WSDiagram ? window.WSDiagram.render(src) : null; } catch (e) { err = e.message; }
+      const fig = document.createElement("figure");
+      fig.className = "diagram";
+      fig.innerHTML = (svg ? `<div class="dgwrap">${svg}</div>` : `<p class="empty" style="margin:0 0 8px">This diagram can't be drawn here${err ? `: ${esc(err)}` : ""}. Its source is below.</p>`) +
+        `<details class="src"${svg ? "" : " open"}><summary>Source</summary><pre><code>${esc(src)}</code></pre></details>` +
+        reviewBar("diagram", pre.dataset.reviewId || `${key}#diagram-${n}`, pre.dataset.reviewLabel || `diagram ${n} in ${title.trim()}`);
+      pre.replaceWith(fig);
+    });
+  }
   function render(keepFocus) {
     app.innerHTML = header() + `<main id="main">${VIEWS[S.tab]()}</main>`;
     document.querySelectorAll("#main .prose[data-sections]").forEach((el) => sectionize(el, el.dataset.sections));
+    drawDiagrams();
     document.title = `${TABS.find((t) => t[0] === S.tab)[1]} · Workstation · ${D.project}`;
     applySearch();
     if (keepFocus) { const q = document.getElementById("q"); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
@@ -398,7 +474,36 @@
     window.scrollTo(0, 0);
   }
 
-  const toast = (t) => { const el = document.getElementById("toast"); el.textContent = t; el.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("show"), 1600); };
+  const toast = (t, bad = false) => { const el = document.getElementById("toast"); el.textContent = t; el.classList.toggle("bad", bad); el.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("show"), bad ? 7000 : 2200); };
+
+  // ---------- live mode (served by serve.mjs) ----------
+  async function act(type, payload = {}) {
+    try {
+      const r = await fetch("/api/action", { method: "POST", headers: { "Content-Type": "application/json", "X-Workstation": "1" }, body: JSON.stringify({ type, ...payload }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || `${r.status} ${r.statusText}`);
+      toast(j.note || "Done.");
+      await refresh(true);
+      return true;
+    } catch (e) { toast(e.message, true); return false; }
+  }
+  const busy = () => [...document.querySelectorAll("#main textarea, #main input")].some((x) => x.value.trim()) || /^(TEXTAREA|INPUT)$/.test(document.activeElement.tagName) && document.activeElement.id !== "q";
+  async function refresh(force = false) {
+    try {
+      const r = await fetch("/data", { cache: "no-store" });
+      if (!r.ok) return;
+      D = await r.json();
+      if (!force && busy()) { document.body.classList.add("stale"); return; }
+      document.body.classList.remove("stale");
+      const y = window.scrollY; render(); window.scrollTo(0, y);
+    } catch {}
+  }
+  if (LIVE && window.EventSource) {
+    const es = new EventSource("/events");
+    es.addEventListener("change", () => refresh());
+    es.onerror = () => document.body.classList.add("offline");
+    es.onopen = () => document.body.classList.remove("offline");
+  }
   const copy = async (text) => {
     try { await navigator.clipboard.writeText(text); }
     catch { const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand("copy"); } catch (e) {} ta.remove(); }
@@ -406,7 +511,7 @@
   };
 
   document.addEventListener("click", (e) => {
-    const t = e.target.closest("[data-opt],[data-copy],[data-answer],[data-changeplan],[data-act],[data-href]");
+    const t = e.target.closest("[data-opt],[data-copy],[data-answer],[data-changeplan],[data-act],[data-href],[data-approve-plan],[data-send],[data-merge],[data-withdraw],[data-debt-status],[data-review],[data-review-open],[data-review-send],[data-review-cancel]");
     if (!t) return;
     const d = t.dataset;
     if (d.href) { location.hash = d.href; return; }
@@ -414,12 +519,28 @@
     if (d.answer) {
       const v = (document.querySelector(`textarea[data-dec="${CSS.escape(d.answer)}"]`) || {}).value || "";
       if (!v.trim()) return toast("Write your decision first.");
+      if (LIVE) return act("answer-decision", { id: d.answer, answer: v.trim() });
       return copy(`Decision ${d.answer}: ${v.trim()}\nRecord it (resolve the DEC, write an ADR if it's a lasting decision) and continue.`);
     }
     if (d.changeplan) {
       const v = (document.querySelector(`textarea[data-change="${CSS.escape(d.changeplan)}"]`) || {}).value || "";
       if (!v.trim()) return toast("Write what should change first.");
+      if (LIVE) return act("change-plan", { card: d.changeplan, note: v.trim() });
       return copy(`Change the plan for ${d.changeplan}: ${v.trim()}\nThen show me the updated plan for approval.`);
+    }
+    if (d.approvePlan) return act("approve-plan", { card: d.approvePlan });
+    if (d.send !== undefined) return act("message", { text: d.send });
+    if (d.merge) { if (d.discard !== undefined && !confirm(`Discard the knowledge on ${d.merge}? This can't be undone.`)) return; return act("merge-knowledge", { branch: d.merge, discard: d.discard !== undefined }); }
+    if (d.withdraw) return act("cancel-inbox", { id: d.withdraw });
+    if (d.debtStatus) return act("debt-status", { id: d.debt, status: d.debtStatus });
+    if (d.review !== undefined || d.reviewOpen || d.reviewSend !== undefined || d.reviewCancel !== undefined) {
+      const box = t.closest(".review"), rv = box.dataset, area = box.querySelector(".rvbox"), ta = area.querySelector("textarea");
+      if (d.reviewOpen) { area.dataset.verdict = d.reviewOpen; ta.placeholder = d.reviewOpen === "changes" ? "What should change, and why?" : "Your comment"; area.classList.remove("hidden"); ta.focus(); return; }
+      if (d.reviewCancel !== undefined) { area.classList.add("hidden"); ta.value = ""; return; }
+      const verdict = d.review || area.dataset.verdict, note = d.review ? "" : ta.value.trim();
+      if (verdict !== "approve" && !note) return toast(verdict === "changes" ? "Say what should change first." : "Write the comment first.");
+      if (LIVE) return act("review", { kind: rv.rvKind, id: rv.rvId, label: rv.rvLabel, verdict, note });
+      return copy(reviewMessage(verdict, rv.rvLabel, note));
     }
     if (d.opt) {
       const ta = document.querySelector(`textarea[data-dec="${CSS.escape(d.for)}"]`);
@@ -429,6 +550,9 @@
     }
     switch (d.act) {
       case "reload": return location.reload();
+      case "refresh": document.body.classList.remove("stale"); return refresh(true);
+      case "reset-guard": return act("reset-guard");
+      case "send-message": { const v = (document.getElementById("msg-session") || {}).value || ""; if (!v.trim()) return toast("Write a message first."); return act("message", { text: v.trim() }); }
       case "back": return S.trail.length > 1 ? history.back() : (location.hash = d.parent);
       case "expand": case "collapse":
         document.querySelectorAll("#main details.fold").forEach((x) => { x.open = d.act === "expand"; S.folds[x.dataset.key] = x.open; });

@@ -13,3 +13,5 @@ disable-model-invocation: true
 3. If this session can publish artifacts or pages, offer to publish the console as a private page and keep updating the same one. Don't publish without asking: it contains the project's knowledge (specs, rules, decisions).
 
 The page is static (tabs: Now, Board, Card, Docs, Rules & recipes, Decisions, Changes, Debt, Metrics, Settings; links like `console.html#card/CARD-3` open a tab directly): its buttons copy messages for the human to paste back into this session. When they paste one ("Decision DEC-002: ...", "Plan for CARD-3 approved...", "Change the plan for ..."), act on it like any other instruction.
+
+For a live console without copy and paste, the human runs `node .workstation/bin/serve.mjs --open` in their own terminal (you can't start it: it's theirs, and bash-guard blocks it). Mention it once if they keep pasting messages.

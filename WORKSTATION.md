@@ -19,7 +19,8 @@ Everything is enforced by hooks and scripts, not by asking the agent nicely.
     flows/<flow>/               recipes (observable behavior) + generated FLOW.md
     cards/<ID>/                 spec, plan, tasks, claims, log, pr.md
     bin/ hooks/ profiles/ templates/   harness copy (refreshed by the installer, not knowledge)
-    state/                      active role, loop-guard counters, console.html (the UI, regenerated)
+    reviews/<kind>/<id>.jsonl   your verdicts from the live console (approve / changes / comment)
+    state/                      active role, loop-guard counters, console inbox, console.html (the UI, regenerated)
   .worktrees/<branch>/          checkouts of your feature branches, when not checked out elsewhere
 ```
 
@@ -87,7 +88,31 @@ It has tabs, and everything inside them has its own address too: a card and its 
 | **Metrics** | Cards done, first-review-clean rate, your interventions, loop trips; per-card table. |
 | **Settings** | Read-only view of checks, git scope, knowledge saving, loop guard, outside access, boundaries, and the installed workstation version. |
 
-The page is static and private: it lives in `state/` (never committed, not even to the knowledge repo) and loads nothing from the internet. Its buttons copy a message; you paste it into the Claude session.
+The page is private: it lives in `state/` (never committed, not even to the knowledge repo) and loads nothing from the internet. Opened as a file, its buttons copy a message that you paste into the Claude session.
+
+### Interactive console (live, no copy and paste)
+
+Run the console server in **your own terminal** (not through Claude), from the project:
+
+```bash
+node .workstation/bin/serve.mjs --open      # prints http://127.0.0.1:4777/?t=<secret> and opens it
+```
+
+Now the page is live: it updates within a second when the session writes a spec, plan, ADR, rule or log entry, and its buttons act:
+
+| You do | What happens |
+|---|---|
+| **Approve plan** / **Request changes** | Logs `plan-approved` (or the change request) on the card and tells the session. |
+| **Send answer** to an open decision | The session records it (resolves the DEC, writes an ADR) and continues. |
+| **Approve / Request changes / Comment** on a spec, plan, doc, ADR, rule, recipe, diagram or debt item | Records your verdict in `.workstation/reviews/` and tells the session. Approving a draft rule marks it `confirmed`; approving a draft recipe runs `confirm-recipe` (it refuses if the recipe has no evidence or open decisions). |
+| **Merge into stable** / **Discard**, **Reset the loop guard**, **Mark debt scheduled/paid** | Runs the workstation's own script directly. No tokens. |
+| **Message the session** | Free text to Claude. |
+
+**How it reaches Claude.** Actions for Claude go to `state/inbox.jsonl`. The `inbox.mjs` hook (installed for `Stop` and `UserPromptSubmit`) hands them over: when Claude finishes its current step it continues with them, and otherwise they're attached to your next message. The **To the session** panel shows what's waiting (you can withdraw it) and what was delivered. A session that's idle waiting for you can't be woken from outside: type anything (or just "go") and it picks them up. This works wherever Claude Code runs against this folder (terminal, VS Code, the desktop app's Code tab); not in cloud sessions.
+
+**Diagrams.** Mermaid `sequenceDiagram` and `flowchart`/`graph` blocks in any knowledge doc or spec are drawn in the page (offline, no library), each with its source and its own review bar. Each recipe flow also gets a generated flow diagram you can approve. Ask Claude to put flows, sequences and state models in mermaid blocks, and review them as pictures.
+
+**Safety.** The server listens on 127.0.0.1 only. The link's secret is made at start-up, kept only in memory, and becomes a `SameSite=Strict`, HTTP-only cookie. Actions must come from the page itself (origin, host and a custom header are checked). They are a fixed list that run the workstation's own scripts; nothing pushes, touches code, or writes protected branches. Agents can't start the server, call its API, write the inbox or forge reviews (bash-guard and the boundary policy block it). Stop it with Ctrl+C; the static page keeps working.
 
 ## Card types
 
@@ -208,7 +233,7 @@ When it trips, the agent records what it tried in a DEC and asks you. After you'
 | `check-card.mjs <ID> [--intake\|--done]` | definition of ready / done |
 | `run-sensors.mjs [names]` | the project's checks, in the card's checkout |
 | `check-recipes.mjs [flow]` · `confirm-recipe.mjs <id> --by <who>` · `prove.mjs <id> [--expect-fail]` · `gen-flows.mjs` | recipes |
-| `gen-console.mjs` | the console page |
+| `gen-console.mjs` · `serve.mjs [--port] [--open]` | the console page · the live, interactive console (yours to run) |
 | `card-log.mjs` · `card-report.mjs` | metrics |
 | `set-role.mjs` · `reset-guard.mjs` · `merge-knowledge.mjs <branch> [--discard]` | controls (the last two are yours) |
 | `gen-index.mjs [--check]` · `new-card.mjs` | internals |
@@ -218,7 +243,9 @@ When it trips, the agent records what it tried in a DEC and asks you. After you'
 - **Writes from inside programs** (`node -e`, a build tool) aren't visible to the hooks. The git rules still stop them reaching a protected branch through a commit.
 - **One active card per project.** Parallel cards would need a role per checkout.
 - **Sessions must start in the project root.** The hooks live in `.claude/settings.local.json` there, and a session started inside a worktree wouldn't load them.
-- **Never add a Stop hook that always blocks.** It forces Claude to keep going: the exact loop the guard prevents.
+- **Never add a Stop hook that always blocks.** It forces Claude to keep going: the exact loop the guard prevents. (`inbox.mjs` blocks a stop only to deliver new console messages, each once.)
+- **An idle session can't be woken by the console.** Console messages arrive when Claude finishes a step or with your next message.
+- **Diagrams:** only mermaid `sequenceDiagram` and `flowchart`/`graph` are drawn; other kinds show their source.
 
 ## Developing the workstation
 

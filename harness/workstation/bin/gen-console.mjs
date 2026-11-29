@@ -4,15 +4,16 @@
 // It shows what to do next with ready-to-paste messages for the Claude session.
 //   node .workstation/bin/gen-console.mjs            writes .workstation/state/console.html
 //   node .workstation/bin/gen-console.mjs --out <f>  writes elsewhere
+//   --json / --stdout                                 print the data / the page instead (serve.mjs uses them)
 // Data is collected here; the page's look and behavior live in console-ui.css / console-ui.js,
 // inlined so the output is a single file that loads nothing from the internet.
-import { readFileSync, writeFileSync, existsSync, readdirSync, mkdirSync } from "node:fs";
+import { readFileSync, writeFileSync, writeSync, existsSync, readdirSync, mkdirSync } from "node:fs";
 import { join, dirname, basename } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
   rootOrExit, ws, loadPolicy, loadProject, currentRole, readFrontMatter, readClaims, git,
-  listRecipes, readRecipe, checkoutOf, knowledgeSettings, toolEnv,
+  listRecipes, readRecipe, checkoutOf, knowledgeSettings, toolEnv, readReviews, readInbox,
 } from "../hooks/lib.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -43,9 +44,10 @@ function md(src) {
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i];
     if (/^```/.test(l)) {
+      const lang = l.slice(3).trim().split(/\s/)[0].toLowerCase();
       let code = "";
       while (++i < lines.length && !/^```/.test(lines[i])) code += lines[i] + "\n";
-      html += `<pre><code>${esc(code)}</code></pre>`;
+      html += lang === "mermaid" ? `<pre class="diagram-src" data-lang="mermaid"><code>${esc(code)}</code></pre>` : `<pre><code>${esc(code)}</code></pre>`;
     } else if (/^#{1,6} /.test(l)) {
       const n = Math.min(l.match(/^#+/)[0].length + 1, 6);
       html += `<h${n}>${inline(l.replace(/^#+ /, ""))}</h${n}>`;
@@ -237,7 +239,9 @@ const data = {
   project: basename(root), root, generatedAt: new Date().toISOString(), role, activeId, kBranch, version,
   stages: STAGES.slice(0, 6), steps, health, recent,
   cards: cards.map(({ prText, ...c }) => c), recipes, rules, adrs, openDecs, debt, docs, changes, metrics, settings,
+  reviews: readReviews(root), inbox: readInbox(root).slice(-30), serve: process.env.WS_SERVE === "1",
 };
+if (args.includes("--json")) { writeSync(1, JSON.stringify(data)); process.exit(0); } // sync: a pipe would be cut off by exit
 
 // ---------- page ----------
 const fonts = [["Regular", 400], ["Medium", 500], ["SemiBold", 600], ["Bold", 700]]
@@ -245,7 +249,7 @@ const fonts = [["Regular", 400], ["Medium", 500], ["SemiBold", 600], ["Bold", 70
   .map(([n, wt]) => `@font-face{font-family:"Inter";font-style:normal;font-weight:${wt};font-display:swap;src:url(data:font/woff;base64,${readFileSync(join(here, "fonts", `inter-${n}.woff`)).toString("base64")}) format("woff")}`)
   .join(""); // Inter (SIL OFL, see fonts/LICENSE-Inter.txt), embedded so the page looks the same on every machine, offline
 const css = fonts + readFileSync(join(here, "console-ui.css"), "utf8");
-const js = readFileSync(join(here, "console-ui.js"), "utf8");
+const js = readFileSync(join(here, "console-diagrams.js"), "utf8") + "\n" + readFileSync(join(here, "console-ui.js"), "utf8");
 const json = JSON.stringify(data).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 const html = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -254,10 +258,13 @@ const html = `<!DOCTYPE html>
 <body>
 <div id="app"><noscript>The console needs JavaScript to show its tabs.</noscript></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="stalebar" role="status">New changes from the session. <button type="button" data-act="refresh">Show them</button></div>
+<div class="offbar" role="status">Lost the connection to serve.mjs. Is it still running?</div>
 <script type="application/json" id="ws-data">${json}</script>
 <script>${js}</script>
 </body></html>
 `;
+if (args.includes("--stdout")) { writeSync(1, html); process.exit(0); } // used by serve.mjs
 mkdirSync(dirname(out), { recursive: true });
 writeFileSync(out, html);
 console.log(`Console written to ${out}`);

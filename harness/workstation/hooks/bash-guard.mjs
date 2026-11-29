@@ -39,6 +39,12 @@ for (const m of masked.matchAll(/set-role\.mjs\s+([\w:-]+)(?:\s+([\w-]+))?/g)) {
 }
 if (/reset-guard\.mjs/.test(masked)) deny("Loop guard: only a human may reset the loop guard, after looking at why it tripped.");
 if (/merge-knowledge\.mjs/.test(masked)) deny("Knowledge: merging a card's knowledge into stable knowledge is the human's, after the code is merged.");
+// The console server and its inbox/reviews speak for the human: agents can't start it, call it or
+// forge its records. (Checked on the raw command, so quoting or node -e doesn't hide it.)
+if (/serve\.mjs/.test(command)) deny("Console: the console server is the human's. Ask them to run it in their own terminal: node .workstation/bin/serve.mjs");
+if (/\b(addReview|addToInbox|writeInbox|takeInbox)\b|inbox\.jsonl|\.workstation\/reviews\//.test(command)) deny("Console: reviews and the console inbox are the human's record. Agents read them in the console's messages; they don't write them.");
+if (/(127\.0\.0\.1|localhost|\[::1\]|0\.0\.0\.0)(:\d+)?\/(api|events)\b/.test(command)) deny("Console: agents don't call the console server's API; its actions are the human's.");
+if (/\/proc\/[^\s/]+\/(environ|cmdline)/.test(command)) deny("Console: reading other processes' environment is blocked (it would expose the console server's secret).");
 
 
 // ---------- 2. Git ----------

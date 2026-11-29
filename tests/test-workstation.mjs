@@ -259,6 +259,63 @@ check("console lists recipes with status, actor and surface", (cd.recipes || [])
 check("console carries rules, metrics, settings and boundaries", Array.isArray(cd.rules) && (cd.metrics || []).some((m) => m.id === "CARD-1") && cd.settings && /Workstation index and write boundaries/.test(cd.settings.indexHtml));
 check("console reports the installed workstation version", cd.version && typeof cd.version.commit === "string");
 check("console escapes content", !con.includes("<script>alert") && con.split("</script>").length === 3 && /alert\(1\)/.test(JSON.stringify(cd.openDecs)));
+
+// ---------- interactive console: serve.mjs, the inbox hook and their guards ----------
+{
+  const { spawn } = await import("node:child_process");
+  const port = 47000 + Math.floor(Math.random() * 900);
+  const srv = spawn("node", [W("bin", "serve.mjs"), "--port", String(port)], { cwd: P, env: { ...process.env, WS_PORT: "" } });
+  let printed = "";
+  const link = await new Promise((ok) => { srv.stdout.on("data", (b) => { printed += b; const m = printed.match(/http:\/\/127\.0\.0\.1:\d+\/\?t=[\w-]+/); if (m) ok(m[0]); }); setTimeout(() => ok(null), 8000); });
+  check("serve.mjs prints a 127.0.0.1 link with a secret", !!link, printed);
+  const base = link ? link.split("/?")[0] : `http://127.0.0.1:${port}`;
+  const req = (path, opts = {}) => fetch(base + path, { redirect: "manual", ...opts }).catch((e) => ({ status: 0, text: async () => String(e), json: async () => ({}), headers: new Headers() }));
+  check("the console refuses visitors without the secret", (await req("/")).status === 403);
+  check("a wrong secret is refused", (await req("/?t=nope")).status === 403);
+  const login = await req(link.slice(base.length));
+  const cookieHdr = (login.headers.get("set-cookie") || "").split(";")[0];
+  check("the right link sets a strict, http-only cookie", login.status === 303 && /HttpOnly/.test(login.headers.get("set-cookie") || "") && /SameSite=Strict/.test(login.headers.get("set-cookie") || ""));
+  const page = await req("/", { headers: { cookie: cookieHdr } });
+  const pageHtml = await page.text(); if (process.env.WS_DUMP) writeFileSync(process.env.WS_DUMP, pageHtml);
+  check("the live console is served with live mode on", page.status === 200 && conData(pageHtml)?.serve === true, page.status + " " + pageHtml.slice(0, 300));
+  const post = (body, headers = {}) => req("/api/action", { method: "POST", headers: { cookie: cookieHdr, "Content-Type": "application/json", "X-Workstation": "1", ...headers }, body: JSON.stringify(body) });
+  check("actions need the console's own header", (await post({ type: "message", text: "hi" }, { "X-Workstation": "" })).status === 403);
+  check("actions from another origin are refused", (await post({ type: "message", text: "hi" }, { Origin: "http://evil.example" })).status === 403);
+  const rebind = await new Promise((ok) => { const r2 = (require_ => null); import("node:http").then(({ request }) => { const q = request({ host: "127.0.0.1", port: Number(base.split(":").pop()), path: "/data", headers: { Host: "evil.example", cookie: cookieHdr } }, (res) => ok(res.statusCode)); q.on("error", () => ok(0)); q.end(); }); });
+  check("a foreign Host header is refused (DNS rebinding)", rebind === 421);
+  check("unknown actions are refused", (await post({ type: "push" })).status === 400);
+  let res = await post({ type: "review", kind: "spec", id: "CARD-1", verdict: "approve", label: "the spec for CARD-1" });
+  check("approving a spec in the console records a review", res.status === 200 && existsSync(W("reviews", "spec", "CARD-1.jsonl")) && /"verdict":"approve"/.test(readFileSync(W("reviews", "spec", "CARD-1.jsonl"), "utf8")));
+  res = await post({ type: "review", kind: "diagram", id: "#docs/brief#diagram-1", verdict: "changes", note: "Show the retry path", label: "diagram 1 in Brief" });
+  check("requesting changes on a diagram records it", res.status === 200 && existsSync(W("reviews", "diagram")));
+  check("changes need a note", (await post({ type: "review", kind: "spec", id: "CARD-1", verdict: "changes" })).status === 400);
+  res = await post({ type: "answer-decision", id: "DEC-002", answer: "A, because spreadsheets" });
+  check("answering a decision queues it for the session", res.status === 200);
+  check("answering a decision that isn't open is refused", (await post({ type: "answer-decision", id: "DEC-999", answer: "x" })).status === 400);
+  const data = await (await req("/data", { headers: { cookie: cookieHdr } })).json();
+  check("the console data shows reviews and the waiting inbox", data.reviews?.["spec:CARD-1"]?.length === 1 && data.inbox.filter((i) => i.status === "pending").length === 3);
+  const inbox = (event) => spawnSync("node", [W("hooks", "inbox.mjs")], { input: JSON.stringify({ hook_event_name: event, session_id: "t", cwd: P }), env: { ...process.env, CLAUDE_PROJECT_DIR: P }, encoding: "utf8" });
+  let h = inbox("Stop");
+  let hj = {}; try { hj = JSON.parse(h.stdout); } catch {}
+  check("when Claude stops, the inbox hook hands it the console's messages", hj.decision === "block" && /I approved the spec for CARD-1/.test(hj.reason) && /Decision DEC-002: A, because spreadsheets/.test(hj.reason) && /Please change diagram 1 in Brief: Show the retry path/.test(hj.reason), h.stdout + h.stderr);
+  h = inbox("Stop");
+  check("delivered messages aren't delivered twice (no stop loop)", h.status === 0 && h.stdout === "");
+  await post({ type: "message", text: "Use the existing logger" });
+  h = inbox("UserPromptSubmit");
+  check("with your next message, pending items are added to its context", /Use the existing logger/.test(JSON.parse(h.stdout || "{}").hookSpecificOutput?.additionalContext || ""), h.stdout);
+  check("subagents don't take the human's messages", (await post({ type: "message", text: "later" })).status === 200 && inbox("SubagentStop").stdout === "" && JSON.parse(readFileSync(W("state", "inbox.jsonl"), "utf8").trim().split("\n").pop()).status === "pending");
+  const pendingId = JSON.parse(readFileSync(W("state", "inbox.jsonl"), "utf8").trim().split("\n").pop()).id;
+  check("a waiting message can be withdrawn", (await post({ type: "cancel-inbox", id: pendingId })).status === 200 && !readFileSync(W("state", "inbox.jsonl"), "utf8").includes(pendingId));
+  res = await post({ type: "approve-plan", card: "CARD-1" });
+  check("approving the plan logs plan-approved for the card", res.status === 200 && /plan-approved/.test(readFileSync(W("cards", "CARD-1", "log.jsonl"), "utf8")));
+  srv.kill();
+  check("the installer adds the inbox hook for Stop and UserPromptSubmit", (() => { const hk = JSON.parse(readFileSync(join(P, ".claude", "settings.local.json"), "utf8")).hooks; return /inbox\.mjs/.test(JSON.stringify(hk.Stop)) && /inbox\.mjs/.test(JSON.stringify(hk.UserPromptSubmit)); })());
+  expect("agents can't start the console server", 2, bash("node .workstation/bin/serve.mjs --port 5000"));
+  expect("agents can't call the console API", 2, bash(`curl -X POST http://127.0.0.1:${port}/api/action -d '{}'`));
+  expect("agents can't forge reviews", 2, bash(`node -e "import('./.workstation/hooks/lib.mjs').then(m => m.addReview(process.cwd(), {kind:'spec', id:'CARD-1', verdict:'approve'}))"`));
+  expect("agents can't write the inbox", 2, bash("echo '{}' >> .workstation/state/inbox.jsonl"));
+  expect("agents can't write review files", 2, write(W("reviews", "spec", "CARD-9.jsonl")));
+}
 rmSync(W("knowledge", "decisions", "open", "DEC-002-delimiter.md"));
 expect("agents can't hand-edit the console", 2, write(W("state", "console.html")));
 check("/console skill is installed", existsSync(join(P, ".claude", "skills", "console", "SKILL.md")));
@@ -333,6 +390,6 @@ check("open DEC-009-<slug>.md blocks done", /DEC-009 is still open/.test(bin("ch
 writeFileSync(specPath, spec1);
 
 check("project still has nothing visible to git", git(["status", "--porcelain"]).stdout.trim() === "", git(["status", "--porcelain"]).stdout);
-rmSync(tmp, { recursive: true, force: true });
+if (process.env.WS_KEEP) console.log("kept " + P); else rmSync(tmp, { recursive: true, force: true });
 console.log(failed ? `\n${failed} failed` : "\nAll passed");
 process.exit(failed ? 1 : 0);

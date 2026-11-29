@@ -158,4 +158,5 @@ console.log(`Workstation installed into ${dst} (profile: ${profile})
 Next:
   1. Set sensor and proof commands in .workstation/config.json
   2. Start Claude Code in ${dst}
-  3. Create your feature branch, then: /work-card new "<what you're building>"`);
+  3. Create your feature branch, then: /work-card new "<what you're building>"
+  Live console (in your own terminal): node .workstation/bin/serve.mjs --open`);

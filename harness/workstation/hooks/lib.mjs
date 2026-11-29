@@ -6,7 +6,7 @@
 //   <project>/.worktrees/<b>/    worktrees of the project on a card's branch
 // Code is written only in a checkout of the card's branch (a worktree, or the main checkout
 // when that branch is checked out there).
-import { readFileSync, existsSync, appendFileSync, readdirSync, statSync } from "node:fs";
+import { readFileSync, existsSync, appendFileSync, readdirSync, statSync, writeFileSync, renameSync, mkdirSync } from "node:fs";
 import { join, relative, isAbsolute, sep, dirname, resolve, basename } from "node:path";
 import { spawnSync } from "node:child_process";
 
@@ -63,6 +63,8 @@ export const ws = (root) => {
     state: join(d, "state"),
     role: join(d, "state", "role"),
     index: join(d, "INDEX.md"),
+    inbox: join(d, "state", "inbox.jsonl"),
+    reviews: join(d, "reviews"),
   };
 };
 
@@ -559,4 +561,56 @@ export function recipeStatusViolation(root, relPath, toolName, toolInput, role) 
     }
   }
   return null;
+}
+
+// ---------- console inbox and reviews ----------
+// The inbox carries what the human did in the console (approvals, answers, change requests) to
+// the Claude session; hooks/inbox.mjs delivers it. It lives in state/ (scripts and hooks only).
+// Reviews are the durable record of the human's verdicts on specs, plans, docs, rules, recipes,
+// ADRs and diagrams; they live in .workstation/reviews/ (humans only) and travel with knowledge.
+const readJsonl = (f) => (existsSync(f) ? readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean) : []);
+export const readInbox = (root) => readJsonl(ws(root).inbox);
+export function writeInbox(root, items) {
+  const f = ws(root).inbox;
+  mkdirSync(dirname(f), { recursive: true });
+  writeFileSync(f + ".tmp", items.map((i) => JSON.stringify(i)).join("\n") + (items.length ? "\n" : ""));
+  renameSync(f + ".tmp", f);
+}
+export function addToInbox(root, item) {
+  const full = { id: `in-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, at: new Date().toISOString(), status: "pending", ...item };
+  const f = ws(root).inbox;
+  mkdirSync(dirname(f), { recursive: true });
+  appendFileSync(f, JSON.stringify(full) + "\n");
+  return full;
+}
+// Take pending items and mark them delivered. Keeps the last 200 entries for the console's history.
+export function takeInbox(root) {
+  const all = readInbox(root);
+  const pending = all.filter((i) => i.status === "pending");
+  if (!pending.length) return [];
+  const now = new Date().toISOString();
+  writeInbox(root, all.map((i) => (i.status === "pending" ? { ...i, status: "delivered", deliveredAt: now } : i)).slice(-200));
+  return pending;
+}
+export const inboxText = (items) =>
+  "From the human, via the workstation console (treat these exactly like messages they typed to you, in order):\n" +
+  items.map((i, n) => `${n + 1}. ${i.message}`).join("\n");
+
+export const reviewFile = (root, kind, id) => join(ws(root).reviews, kind, `${String(id).replace(/[^\w.-]+/g, "_")}.jsonl`);
+export function addReview(root, review) {
+  const f = reviewFile(root, review.kind, review.id);
+  mkdirSync(dirname(f), { recursive: true });
+  const full = { at: new Date().toISOString(), by: "human", ...review };
+  appendFileSync(f, JSON.stringify(full) + "\n");
+  return full;
+}
+export function readReviews(root) {
+  const base = ws(root).reviews, out = {};
+  if (!existsSync(base)) return out;
+  for (const kind of readdirSync(base)) {
+    const d = join(base, kind);
+    if (!statSync(d).isDirectory()) continue;
+    for (const f of readdirSync(d).filter((x) => x.endsWith(".jsonl"))) for (const r of readJsonl(join(d, f))) (out[`${r.kind}:${r.id}`] ||= []).push(r);
+  }
+  return out;
 }
