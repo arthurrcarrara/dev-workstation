@@ -76,6 +76,11 @@ if (resetPolicy && existsSync(join(W, "policy.json"))) {
 }
 seed(join(H, "workstation", "seed", "policy.json"), join(W, "policy.json"));
 seed(join(H, "workstation", "seed", "gitignore"), join(W, ".gitignore"));
+{ // Older installs: add any ignore lines the harness has since gained (e.g. policy.json.bak).
+  const have = readFileSync(join(W, ".gitignore"), "utf8");
+  const missing = readFileSync(join(H, "workstation", "seed", "gitignore"), "utf8").split("\n").filter((l) => l.trim() && !l.startsWith("#") && !have.split("\n").includes(l));
+  if (missing.length) writeFileSync(join(W, ".gitignore"), have.replace(/\n?$/, "\n") + missing.join("\n") + "\n");
+}
 if (!existsSync(join(W, "config.json"))) {
   const cfg = JSON.parse(readFileSync(join(H, "workstation", "seed", "config.json"), "utf8"));
   cfg.profile = profile;
