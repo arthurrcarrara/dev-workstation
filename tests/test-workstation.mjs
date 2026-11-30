@@ -372,6 +372,9 @@ expect("outside a card, agents may commit on the knowledge repo's main", 0, bash
 expect("but not merge a card's knowledge into it", 2, bash("git -C .workstation merge feature/loyalty"));
 expect("nor reset it", 2, bash("git -C .workstation reset --hard HEAD~1"));
 expect("the project's own main is still protected", 2, bash("git commit -m x"));
+writeFileSync(W("templates", "card", "doc-changes.md"), "old");
+mkdirSync(W("profiles", "mine"), { recursive: true }); writeFileSync(W("profiles", "mine", "profile.json"), "{}");
+{ const o = sh("node", [join(WS, "install.mjs"), P], WS); check("an upgrade removes templates the harness no longer ships, and keeps your own profiles", !existsSync(W("templates", "card", "doc-changes.md")) && existsSync(W("profiles", "mine", "profile.json")) && existsSync(W("bin", "VERSION.json")) && /stale removed/.test(o.stdout), o.stdout + o.stderr); }
 check("an upgrade commits what the installer wrote, so start-card isn't blocked", git(["status", "--porcelain", "--", "policy.json", "INDEX.md"], W()).stdout.trim() === "", git(["status", "--porcelain"], W()).stdout);
 check("--reset-policy adopts the default and keeps a backup", r.status === 0 && existsSync(W("policy.json.bak")) && JSON.parse(readFileSync(W("policy.json"), "utf8")).rules[0].description !== "custom", r.stdout + r.stderr);
 

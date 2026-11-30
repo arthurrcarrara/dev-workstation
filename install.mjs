@@ -11,7 +11,7 @@
 // written to ~/.claude, so other projects and sessions are unaffected.
 // Re-running upgrades the harness (bin, hooks, profiles, templates, skills, agents) and never
 // touches the project's policy, config or knowledge.
-import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync, copyFileSync, appendFileSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync, copyFileSync, appendFileSync, rmSync } from "node:fs";
 import { join, resolve, dirname, relative, sep } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -49,11 +49,24 @@ const copyTree = (from, to) => {
 // 1. Harness copy (always refreshed).
 const H = join(src, "harness");
 const W = join(dst, ".workstation");
-for (const d of ["bin", "hooks", "profiles", "templates"]) copyTree(join(H, "workstation", d), join(W, d));
+// Harness-owned folders are mirrored: files the harness no longer ships are removed (e.g. an old
+// template), so an upgrade never leaves stale pieces behind. Your own profiles and skills are kept.
+const mirror = (from, to) => {
+  copyTree(from, to);
+  const want = new Set(walk(from));
+  if (existsSync(to)) for (const f of walk(to)) if (!want.has(f) && f !== "VERSION.json") { rmSync(join(to, f)); report.removed++; }
+};
+report.removed = 0;
+for (const d of ["bin", "hooks", "templates"]) mirror(join(H, "workstation", d), join(W, d));
+for (const p of readdirSync(join(H, "workstation", "profiles"))) mirror(join(H, "workstation", "profiles", p), join(W, "profiles", p));
 const installedClaude = [];
 for (const d of ["skills", "agents"]) {
   for (const n of readdirSync(join(H, "claude", d))) installedClaude.push(`.claude/${d}/${n}`);
-  copyTree(join(H, "claude", d), join(dst, ".claude", d));
+  for (const n of readdirSync(join(H, "claude", d))) {
+    const from = join(H, "claude", d, n);
+    if (statSync(from).isDirectory()) mirror(from, join(dst, ".claude", d, n));
+    else { mkdirSync(join(dst, ".claude", d), { recursive: true }); copyFileSync(from, join(dst, ".claude", d, n)); report.harness++; }
+  }
 }
 // Which workstation version is installed (shown in the console's Settings tab).
 {
@@ -166,7 +179,7 @@ const policyNote = rulesDiffer || newKeys.length
 const leak = isRepo ? git(dst, "status", "--porcelain", "--", ".workstation", ".claude", ".worktrees").stdout.trim() : "";
 
 console.log(`Workstation installed into ${dst} (profile: ${profile})
-  harness files: ${report.harness} refreshed
+  harness files: ${report.harness} refreshed${report.removed ? `, ${report.removed} stale removed` : ""}
   seeded: ${report.seeded.length ? report.seeded.join(", ") : "nothing (kept the project's own policy, config and knowledge)"}
   hooks: ${merged} merged into .claude/settings.local.json
   knowledge repo: ${knowledge} at .workstation/ (branch main = stable knowledge)
