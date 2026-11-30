@@ -367,6 +367,11 @@ check("merge-knowledge still works by hand", bin("merge-knowledge", ["feature/di
 check("installer flags an older or customized policy", (() => { const pol = JSON.parse(readFileSync(W("policy.json"), "utf8")); pol.rules[0].description = "custom"; writeFileSync(W("policy.json"), JSON.stringify(pol)); const o = sh("node", [join(WS, "install.mjs"), P], WS).stdout; return /--reset-policy/.test(o); })());
 r = sh("node", [join(WS, "install.mjs"), P, "--reset-policy"], WS);
 check("policy.json.bak is never committed", !git(["ls-files"], W()).stdout.includes("policy.json.bak") && git(["status", "--porcelain"], W()).stdout.indexOf("policy.json.bak") === -1);
+bin("set-role", ["session"]);
+expect("outside a card, agents may commit on the knowledge repo's main", 0, bash("git -C .workstation commit -m upgrade"));
+expect("but not merge a card's knowledge into it", 2, bash("git -C .workstation merge feature/loyalty"));
+expect("nor reset it", 2, bash("git -C .workstation reset --hard HEAD~1"));
+expect("the project's own main is still protected", 2, bash("git commit -m x"));
 check("an upgrade commits what the installer wrote, so start-card isn't blocked", git(["status", "--porcelain", "--", "policy.json", "INDEX.md"], W()).stdout.trim() === "", git(["status", "--porcelain"], W()).stdout);
 check("--reset-policy adopts the default and keeps a backup", r.status === 0 && existsSync(W("policy.json.bak")) && JSON.parse(readFileSync(W("policy.json"), "utf8")).rules[0].description !== "custom", r.stdout + r.stderr);
 

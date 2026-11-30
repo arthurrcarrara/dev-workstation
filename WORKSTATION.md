@@ -190,7 +190,7 @@ Rules go `draft` → `confirmed` → `locked`. A rule is locked once a recipe th
 - **Protected branches** (`main`, `master`, `develop`, `release/*`, `hotfix/*`), other branches, a detached HEAD and other repositories are read-only.
 - **Everything stays local** (`allowPush: false`): no `git push`, no remote changes, no `gh pr create/merge/comment`, no `gh api` writes. Reading (`git fetch`, `gh pr view`) is fine.
 - **Always human-only:** `--no-verify`, `git -c core.hooksPath=…`, git config changes, `clean`, `filter-branch`, `update-ref`, `reflog`, `gc`, deleting or renaming protected branches, and `worktree remove --force`.
-- **The knowledge repo follows the same rules.** A card commits knowledge only on its same-named branch; its `main` changes only through a merge: `sync-knowledge.mjs` once the code has shipped, or `merge-knowledge.mjs` by you.
+- **The knowledge repo has its own rules.** Its `main` is not your project's `main`. A card commits knowledge only on its same-named branch. Outside a card, agents may commit on the knowledge `main` (an upgrade, a recipe drafted in session). A card's knowledge reaches it only through a merge: `sync-knowledge.mjs` once the code has shipped, or `merge-knowledge.mjs` by you.
 
 ## Shell commands
 

@@ -4,7 +4,7 @@
 //
 // Shell writes (best effort): redirects (> >> &>), tee, mv, cp, ln, rm, rmdir, touch,
 // truncate, unlink, sed -i. Writes from inside programs (node -e, build tools) aren't visible.
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { join, isAbsolute, resolve } from "node:path";
 import {
   readStdin, projectRoot, currentRole, loadPolicy, checkGit, judgeWrite, gitContext,
@@ -93,6 +93,14 @@ for (const seg of segments) {
   }
   if (sub === "worktree" && args[0] === "remove" && args.some((a) => a === "--force" || a === "-f")) deny("Git scope: 'git worktree remove --force' can lose uncommitted work; human-only.");
   const restoresFiles = (sub === "checkout" && args.includes("--")) || (sub === "stash" && ["pop", "apply"].includes(args[0]));
+  // The knowledge repo's main is stable knowledge, not the project's main. Committing there only
+  // records files the boundary rules already allowed (an upgrade, a recipe drafted in session), so
+  // it's fine outside a card. What must stay script-only is bringing a card's knowledge into it:
+  // merge, rebase, cherry-pick, reset and the like go through sync-knowledge / merge-knowledge.
+  const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
+  const kMain = ctx && ctx.branch === "main" && real(ctx.top) === real(join(root, ".workstation"));
+  if (kMain && ["commit", "rm", "mv", "restore"].includes(sub) && !role.startsWith("card:")) continue;
+  if (kMain && CHANGES_CHECKOUT.includes(sub)) deny(`Knowledge: 'git ${sub}' on the knowledge repo's main changes stable knowledge; a card's knowledge reaches it only through sync-knowledge.mjs (once its code ships) or merge-knowledge.mjs (the human). Plain commits there are fine outside a card.`);
   if (CHANGES_CHECKOUT.includes(sub) || restoresFiles) {
     const reason = checkGit(root, policy, ctx, role);
     if (reason) deny(`${reason} (via: git ${sub})`);

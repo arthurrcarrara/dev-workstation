@@ -261,7 +261,7 @@
     }
   ],
   "git": {
-    "$comment": "Agents write code only in a checkout (worktree or main) that is on a work branch; a card writes only on the branch it was started on (the feature branch you hand over). Protected branches, other branches and a detached HEAD are read-only. With allowPush=false, agents work and commit locally only. The knowledge repo (.workstation/) follows the same rules: its branches mirror the feature branches; its main is stable knowledge.",
+    "$comment": "Agents write code only in a checkout (worktree or main) that is on a work branch; a card writes only on the branch it was started on (the feature branch you hand over). Protected branches, other branches and a detached HEAD are read-only. With allowPush=false, agents work and commit locally only. The knowledge repo (.workstation/) has its own rules: its branches mirror the feature branches; its main is stable knowledge. Outside a card, agents may commit there; merges, rebases and resets into it go only through sync-knowledge.mjs and merge-knowledge.mjs.",
     "enabled": true,
     "protectedBranches": [
       "main",
