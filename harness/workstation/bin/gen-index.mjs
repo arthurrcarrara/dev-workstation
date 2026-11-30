@@ -43,7 +43,7 @@ const out = [
         `- Code is written only in the checkout of that branch (where it's checked out, or a new worktree at \`${g.worktreeDir}\`).`,
         `- Protected (never written, committed, merged into or pushed by agents): ${fmt(g.protectedBranches)}.`,
         `- Work branches: ${fmt(g.workBranches)}. Any other branch, or a detached HEAD, is read-only for agents.`,
-        "- The knowledge repo (`.workstation/`) has a branch with the same name per card; its `main` is stable knowledge, merged by you with `merge-knowledge.mjs` after the code is merged.",
+        "- The knowledge repo (`.workstation/`) has a branch with the same name per card; its `main` is stable knowledge. A card's knowledge reaches it once the card's code is merged (by itself, via `sync-knowledge.mjs`, or by you with `merge-knowledge.mjs`).",
         g.allowPush
           ? "- Agents may push work branches (never protected ones, never force)."
           : "- Agents work and commit locally only. Pushing, remote changes and GitHub writes are yours.",
@@ -54,8 +54,8 @@ const out = [
   "## Saving knowledge",
   "",
   (() => {
-    const k = { autoCommit: true, autoMerge: "discover", ...(policy.knowledge || {}) };
-    return `- ${k.autoCommit ? "A card's knowledge is committed on its own branch after every stage, plan approval, done or abort." : "Auto-commit is off: cards commit their knowledge at close."}\n- ${k.autoMerge === "always" ? "Every card's knowledge merges into stable when the card is done." : k.autoMerge === "discover" ? "Discover cards merge into stable when done; other cards wait for you to merge (merge-knowledge.mjs) after their code is merged." : "You merge every card's knowledge yourself (merge-knowledge.mjs)."}`;
+    const k = { autoCommit: true, autoMerge: "discover", mergeWhenShipped: true, ...(policy.knowledge || {}) };
+    return `- ${k.autoCommit ? "A card's knowledge is committed on its own branch after every stage, plan approval, done or abort." : "Auto-commit is off: cards commit their knowledge at close."}\n- ${k.autoMerge === "always" ? "Every card's knowledge merges into stable when the card is done." : k.autoMerge === "discover" ? (k.mergeWhenShipped !== false ? "Discover cards merge into stable when done; other cards merge by themselves once their code is merged (checked at session start and before a new card starts: sync-knowledge.mjs)." : "Discover cards merge into stable when done; other cards wait for you to merge (merge-knowledge.mjs) after their code is merged.") : "You merge every card's knowledge yourself (merge-knowledge.mjs)."}`;
   })(),
   "",
   "## Loop guard",

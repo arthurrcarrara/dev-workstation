@@ -328,10 +328,12 @@ export function judgeWrite(root, absPath, isEditFn, extra = () => null) {
 }
 
 // ---------- knowledge repo: saving and merging ----------
-// policy.knowledge: { autoCommit: true|false, autoMerge: "discover" | "always" | false }
-// Defaults: commit after every stage; merge discover cards automatically when done.
+// policy.knowledge: { autoCommit: true|false, autoMerge: "discover" | "always" | false, mergeWhenShipped: true|false }
+// Defaults: commit after every stage; merge discover cards automatically when done; merge every
+// other card's knowledge as soon as its code is merged (sync-knowledge.mjs, run at session start
+// and before a new card starts).
 export function knowledgeSettings(policy) {
-  return { autoCommit: true, autoMerge: "discover", ...(policy.knowledge || {}) };
+  return { autoCommit: true, autoMerge: "discover", mergeWhenShipped: true, ...(policy.knowledge || {}) };
 }
 
 function kgit(root, ...args) {
@@ -366,6 +368,74 @@ export function mergeKnowledge(root, branch) {
     return { ok: false, msg: `merge conflict; left on ${branch}. Merge it by hand: node .workstation/bin/merge-knowledge.mjs ${branch}` };
   }
   return { ok: true, msg: `knowledge from ${branch} merged into stable (main)` };
+}
+
+// Has the code on `branch` shipped? Read-only: asks GitHub (gh pr list, allowed for agents), and
+// falls back to git when gh is missing or fails: the branch was pushed (origin/<branch> exists)
+// and is contained in the remote's default branch, as of your last fetch.
+// Returns "merged" | "open" | "closed" | "none" (no PR yet) | "unknown".
+export function shippedState(root, branch) {
+  const gh = spawnSync("gh", ["pr", "list", "--head", branch, "--state", "all", "--json", "state", "--limit", "20"], { cwd: root, encoding: "utf8", timeout: 15000 });
+  if (gh.status === 0) {
+    try {
+      const states = JSON.parse(gh.stdout || "[]").map((p) => p.state);
+      if (states.includes("MERGED")) return "merged";
+      if (states.includes("OPEN")) return "open";
+      if (states.includes("CLOSED")) return "closed";
+      return "none";
+    } catch {}
+  }
+  if (!git(root, "rev-parse", "--verify", "--quiet", `refs/remotes/origin/${branch}`)) return "unknown";
+  const head = (git(root, "symbolic-ref", "--short", "refs/remotes/origin/HEAD") || "").trim();
+  const bases = [head, "origin/main", "origin/master"].filter((b, i, a) => b && a.indexOf(b) === i && b !== `origin/${branch}`);
+  for (const base of bases) {
+    if (!git(root, "rev-parse", "--verify", "--quiet", base)) continue;
+    const r = spawnSync("git", ["-C", root, "merge-base", "--is-ancestor", branch, base]);
+    if (r.status === 0) return "merged";
+  }
+  return "unknown";
+}
+
+// Knowledge branches whose card is done, with that card's id and type (read from the branch
+// itself, since a card's folder only reaches main when its knowledge is merged).
+export function finishedKnowledgeBranches(root) {
+  const d = ws(root).dir;
+  const out = [];
+  for (const b of (git(d, "for-each-ref", "refs/heads", "--format=%(refname:short)") || "").split("\n").filter(Boolean)) {
+    if (b === "main" || Number(git(d, "rev-list", "--count", `main..${b}`) || 0) === 0) continue;
+    for (const f of (git(d, "ls-tree", "-r", "--name-only", b, "cards") || "").split("\n").filter((f) => f.endsWith("/spec.md"))) {
+      const spec = git(d, "show", `${b}:${f}`) || "";
+      const fm = (k) => (spec.match(new RegExp(`^${k}:\\s*["']?([^"'\\n]+?)["']?\\s*$`, "m")) || [])[1];
+      if (fm("branch") !== b) continue;
+      const log = git(d, "show", `${b}:${f.replace(/spec\.md$/, "log.jsonl")}`) || "";
+      if (!/"event":\s*"done"/.test(log)) continue;
+      out.push({ branch: b, card: f.split("/")[1], type: fm("type") });
+    }
+  }
+  return out;
+}
+
+// Merge the knowledge of every finished card whose code has shipped. Never discards: a PR closed
+// without merging is reported, and the human decides (merge-knowledge.mjs <branch> --discard).
+// Skipped while a card is active (it owns the knowledge repo's branch) or when knowledge is dirty.
+export function syncKnowledge(root) {
+  const k = knowledgeSettings(loadPolicy(root));
+  if (k.mergeWhenShipped === false) return { skipped: "knowledge.mergeWhenShipped is off", results: [] };
+  if (currentRole(root).startsWith("card:")) return { skipped: "a card is active", results: [] };
+  if (git(ws(root).dir, "status", "--porcelain")) return { skipped: "the knowledge repo has uncommitted changes", results: [] };
+  const results = [];
+  for (const f of finishedKnowledgeBranches(root)) {
+    const state = shippedState(root, f.branch);
+    if (state === "merged") {
+      const m = mergeKnowledge(root, f.branch);
+      results.push({ ...f, state, merged: m.ok, msg: m.ok ? `${f.card}: code merged, ${m.msg}` : `${f.card}: code merged, but ${m.msg}` });
+    } else if (state === "closed") {
+      results.push({ ...f, state, merged: false, msg: `${f.card}: the PR for ${f.branch} was closed without merging. Its knowledge is kept; to drop it: node .workstation/bin/merge-knowledge.mjs ${f.branch} --discard` });
+    } else {
+      results.push({ ...f, state, merged: false, msg: `${f.card}: waiting for ${f.branch} to be merged (${state === "open" ? "PR open" : state === "none" ? "no PR yet" : "not pushed, or gh unavailable"})` });
+    }
+  }
+  return { skipped: null, results };
 }
 
 // ---------- shell parsing (for the bash guard) ----------

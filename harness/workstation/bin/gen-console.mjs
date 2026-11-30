@@ -182,7 +182,12 @@ const finishSteps = (c) => {
   const ahead = upstream ? Number(git(c.checkout, "rev-list", "--count", `${upstream}..${c.branch}`) || 0) : null;
   const res = [];
   if (ahead === null || ahead > 0) res.push({ tone: "attention", tag: "Push", title: `${c.id} is done and committed locally: push it`, body: `Review ${c.branch}${c.checkout ? ` at ${c.checkout}` : ""}, push it and open the PR with pr.md as its description.`, card: c.id, actions: [msg("Push (terminal)", `git -C ${c.checkout || root} push -u origin ${c.branch}`, "terminal"), ...(c.prText ? [msg("PR description", c.prText, "text")] : [])] });
-  if (pending) res.push({ tone: "info", tag: "After merge", title: `${c.id}: merge its knowledge after the code is merged`, body: "Stable knowledge should only describe code that shipped.", card: c.id, actions: [mergeAct] });
+  if (pending) {
+    const auto = knowledgeSettings(policy).mergeWhenShipped !== false;
+    res.push(auto
+      ? { tone: "info", tag: "After merge", title: `${c.id}: its knowledge merges into stable by itself once the PR is merged`, body: "Checked at the start of every session and before the next card starts (GitHub, or your last git fetch). Nothing to do; to check right now, run sync-knowledge.", card: c.id, actions: [msg("Check now (terminal)", "node .workstation/bin/sync-knowledge.mjs", "terminal"), mergeAct] }
+      : { tone: "info", tag: "After merge", title: `${c.id}: merge its knowledge after the code is merged`, body: "Stable knowledge should only describe code that shipped.", card: c.id, actions: [mergeAct] });
+  }
   return res;
 };
 const problems = (r) => r.stdout.split("\n").filter((l) => l.startsWith("  - ")).map((l) => l.slice(4));

@@ -6,7 +6,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { rootOrExit, ws, loadPolicy, currentRole, git, branchMatches, checkoutOf, loadProject, knowledgeSettings, commitKnowledge } from "../hooks/lib.mjs";
+import { rootOrExit, ws, loadPolicy, currentRole, git, branchMatches, checkoutOf, loadProject, knowledgeSettings, commitKnowledge, syncKnowledge } from "../hooks/lib.mjs";
 
 const args = process.argv.slice(2);
 const opt = (k) => (args.includes(k) ? args[args.indexOf(k) + 1] : undefined);
@@ -37,7 +37,9 @@ if (!checkout) {
   if (r.status !== 0) fail(`git worktree add failed:\n${r.stderr}`);
 }
 
-// Knowledge: same-named branch in the knowledge repo, from its main (stable knowledge).
+// Knowledge: first bring in what earlier cards shipped, so this card starts from current stable.
+const synced = syncKnowledge(root).results.filter((r) => r.merged || r.state === "closed").map((r) => r.msg);
+// Then a same-named branch in the knowledge repo, from its main (stable knowledge).
 if (git(w.dir, "status", "--porcelain")) fail("The knowledge repo (.workstation/) has uncommitted changes. Commit or discard them first.");
 const kExists = git(w.dir, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`);
 const sw = spawnSync("git", ["-C", w.dir, "switch", ...(kExists ? [branch] : ["-c", branch, "main"])], { encoding: "utf8" });
@@ -50,6 +52,7 @@ spawnSync("node", [join(w.dir, "bin", "set-role.mjs"), "card", id], { cwd: root 
 const policyAll = loadPolicy(root);
 const saved = knowledgeSettings(policyAll).autoCommit ? commitKnowledge(root, branch, `${id}: created`) : "knowledge: auto-commit off";
 
+for (const m of synced) console.log(m);
 console.log(`Card ${id} started (${type}).
   code:      ${branch} at ${checkout}
   knowledge: .workstation/ on ${branch} (from stable main); ${saved}
