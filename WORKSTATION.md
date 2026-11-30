@@ -135,7 +135,7 @@ Now the page is live: it updates within a second when the session writes a spec,
 | Plan | orchestrator: phases, tasks with done checks, claims | `check-card` + **your approval** |
 | Build | **card-builder** (sonnet), one task at a time; the orchestrator re-runs each done check | max 2 retries per task, then a DEC and you |
 | Review | **card-reviewer** (opus), never the author | must-fix = 0; max 2 rounds, then you |
-| Close | orchestrator: ADRs, doc-changes, pr.md, local commits | `check-card --done` |
+| Close | orchestrator: brief/architecture updates, ADRs, pr.md, local commits | `check-card --done` |
 
 Run the session on your strongest model: it plans and verifies; the subagents are pinned to theirs.
 

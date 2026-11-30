@@ -83,6 +83,7 @@ bin("set-role", ["rule-extractor"]);
 expect("rule-extractor writes business rules", 0, write(W("knowledge", "rules", "billing.md")));
 bin("set-role", ["session"]);
 expect("another repository is off limits", 2, write(join(OTHER, "x.js")));
+expect("the session can't create files in a card's folder", 2, write(W("cards", "CARD-1", "review-page.html")));
 // Claude Code's memory for THIS project is the one place outside the project agents may write.
 const HOME = join(tmp, "home");
 const memHook = (path) => spawnSync("node", [join(P, ".workstation", "hooks", "boundary-guard.mjs")], {
@@ -94,6 +95,12 @@ expect("Claude may write its memory for this project", 0, memHook(join(HOME, ".c
 expect("but not another project's memory", 2, memHook(join(HOME, ".claude", "projects", "-somewhere-else", "memory", "MEMORY.md")));
 expect("nor Claude's own settings", 2, memHook(join(HOME, ".claude", "settings.json")));
 expect("nor other files in this project's Claude folder", 2, memHook(join(HOME, ".claude", "projects", mineKey, "session.jsonl")));
+{
+  const pad = (dir) => join(tmpdir(), "claude-1000", dir, "1c66f03b", "scratchpad", "plan", "page.html");
+  expect("Claude's scratchpad for this project is writable", 0, memHook(pad(mineKey)));
+  expect("but not another project's scratchpad", 2, memHook(pad("-somewhere-else")));
+  expect("nor elsewhere in Claude's temp folder", 2, memHook(join(tmpdir(), "claude-1000", mineKey, "1c66f03b", "notes.txt")));
+}
 expect("scratch outside any repo is fine (shell)", 0, bash(`echo x > ${join(tmp, "scratch.txt")}`));
 
 // ---------- starting a card on YOUR branch ----------
@@ -455,6 +462,8 @@ writeFileSync(specPath, spec1);
 }
 
 check("project still has nothing visible to git", git(["status", "--porcelain"]).stdout.trim() === "", git(["status", "--porcelain"]).stdout);
+const _m = spawnSync("node", [W("hooks", "boundary-guard.mjs")], { input: JSON.stringify({ session_id: "x", cwd: P, tool_name: "Edit", tool_input: { file_path: W("knowledge", "brief.md"), old_string: "a", new_string: "b" } }), env: { ...process.env, CLAUDE_PROJECT_DIR: P }, encoding: "utf8" });
+check("a session editing shared knowledge is told to do it in a card, not to ask for a role", _m.status === 2 && /ride on a card/.test(_m.stderr + _m.stdout), _m.stderr + _m.stdout);
 if (process.env.WS_KEEP) console.log("kept " + P); else rmSync(tmp, { recursive: true, force: true });
 console.log(failed ? `\n${failed} failed` : "\nAll passed");
 process.exit(failed ? 1 : 0);

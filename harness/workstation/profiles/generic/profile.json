@@ -43,7 +43,7 @@
       "id": "document",
       "name": "Document",
       "when": "shared docs, decisions or debt affected; always for discover",
-      "doneCheck": "doc-changes.md written; DEBT/ADR files created"
+      "doneCheck": "brief/architecture updated on the card's knowledge branch; DEBT/ADR files created"
     }
   ],
   "cardTypes": {
