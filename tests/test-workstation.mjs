@@ -366,6 +366,7 @@ check("console tells you to merge a finished discover card's knowledge", /CARD-3
 check("merge-knowledge still works by hand", bin("merge-knowledge", ["feature/discover-2"]).status === 0 && existsSync(W("knowledge", "rules", "more.md")));
 check("installer flags an older or customized policy", (() => { const pol = JSON.parse(readFileSync(W("policy.json"), "utf8")); pol.rules[0].description = "custom"; writeFileSync(W("policy.json"), JSON.stringify(pol)); const o = sh("node", [join(WS, "install.mjs"), P], WS).stdout; return /--reset-policy/.test(o); })());
 r = sh("node", [join(WS, "install.mjs"), P, "--reset-policy"], WS);
+check("an upgrade commits what the installer wrote, so start-card isn't blocked", git(["status", "--porcelain", "--", "policy.json", "INDEX.md"], W()).stdout.trim() === "", git(["status", "--porcelain"], W()).stdout);
 check("--reset-policy adopts the default and keeps a backup", r.status === 0 && existsSync(W("policy.json.bak")) && JSON.parse(readFileSync(W("policy.json"), "utf8")).rules[0].description !== "custom", r.stdout + r.stderr);
 
 // ---------- loop guard: real loops trip it, steady work doesn't ----------

@@ -87,7 +87,7 @@ for (const d of ["cards", "flows", "knowledge/rules", "knowledge/decisions/open"
   if (d !== "state" && !readdirSync(join(W, d)).length) writeFileSync(join(W, d, ".gitkeep"), "");
 }
 if (!existsSync(join(W, "knowledge", "brief.md"))) {
-  writeFileSync(join(W, "knowledge", "brief.md"), "# Project brief\n\nWhat Claude reads first about this project: purpose, main flows, stack, conventions, where things live.\nKept short. Changed through doc-sync.\n");
+  writeFileSync(join(W, "knowledge", "brief.md"), "# Project brief\n\nWhat Claude reads first about this project: purpose, main flows, stack, conventions, where things live.\nKept short. A card updates it on its own knowledge branch.\n");
 }
 
 // 3. Hooks in .claude/settings.local.json (merged, never replacing the project's settings).
@@ -129,10 +129,21 @@ if (!existsSync(join(W, ".git"))) {
   knowledge = "created";
 }
 spawnSync("node", [join(W, "bin", "gen-index.mjs")], { cwd: dst });
+const ident = git(W, "config", "user.email").status === 0 ? [] : ["-c", "user.name=workstation", "-c", "user.email=workstation@localhost"];
 if (knowledge === "created") {
   git(W, "add", "-A");
-  const hasIdentity = git(W, "config", "user.email").status === 0;
-  git(W, ...(hasIdentity ? [] : ["-c", "user.name=workstation", "-c", "user.email=workstation@localhost"]), "commit", "-q", "-m", "Workstation installed");
+  git(W, ...ident, "commit", "-q", "-m", "Workstation installed");
+} else {
+  // An upgrade commits only what the installer itself wrote, so the knowledge repo stays clean and
+  // start-card.mjs can run. Anything else uncommitted (yours, or a card's) is left as it is.
+  const mine = ["policy.json", ".gitignore", "config.json", "INDEX.md", "knowledge/brief.md", ...report.seeded.filter((p) => p.startsWith(".workstation/")).map((p) => p.slice(13).split(" ")[0])]
+    .filter((p, i, a) => a.indexOf(p) === i && existsSync(join(W, p)));
+  for (const d of ["cards", "flows", "knowledge/rules", "knowledge/decisions/open", "knowledge/decisions/adr", "knowledge/debt", "knowledge/architecture", "knowledge/generated"]) if (existsSync(join(W, d, ".gitkeep"))) mine.push(`${d}/.gitkeep`);
+  git(W, "add", "--", ...mine);
+  if (git(W, "diff", "--cached", "--quiet", "--", ...mine).status === 1) {
+    git(W, ...ident, "commit", "-q", "-m", "Workstation upgraded", "--", ...mine);
+    knowledge = "existing; the installer's changes are committed";
+  }
 }
 
 // 6. Policy older than the harness? Tell the human which settings are new (never edited for them).
