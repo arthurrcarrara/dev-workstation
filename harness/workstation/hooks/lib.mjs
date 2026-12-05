@@ -9,6 +9,7 @@
 import { readFileSync, existsSync, appendFileSync, readdirSync, statSync, writeFileSync, renameSync, mkdirSync } from "node:fs";
 import { join, relative, isAbsolute, sep, dirname, resolve, basename } from "node:path";
 import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
 
 // ---------- basics ----------
 export function readStdin() {
@@ -267,10 +268,14 @@ export function checkWrite(root, policy, role, relPath, isEdit) {
   if (!roleAllowed(allowed, role, id)) {
     const who = allowed.length ? allowed.map((a) => (id ? a.replace("{id}", id) : a)).join(", ") : "nobody (humans/scripts only)";
     const hint =
-      rule.kind === "sync-only" || (rule.kind === "append-only" && isEdit)
-        ? " Propose the change in .workstation/cards/<ID>/doc-changes.md instead; doc-sync applies it."
+      rule.kind === "append-only" && isEdit
+        ? " Write a new ADR that supersedes it instead of editing this one."
         : rule.kind === "append-only"
         ? " Create a new file instead of editing an existing one."
+        : rule.kind === "knowledge" && role === "session"
+        ? " Shared knowledge changes ride on a card, on its knowledge branch, so you review them with its code: make them inside the card that needs them (or start a small maintain/discover card). Don't ask for another role."
+        : rule.kind === "card-owned" && role === "session"
+        ? " Card folders are written by that card (and by start-card.mjs). Drafts and review pages go in Claude's scratchpad, which is allowed."
         : "";
     return `Boundary: role '${role}' may not ${action} ${relPath} [${rule.kind}: ${rule.description}] Allowed: ${who}.${hint}`;
   }
@@ -294,17 +299,27 @@ export function checkWrite(root, policy, role, relPath, isEdit) {
 // Writes outside the project that are still allowed (policy.json → outside):
 //   claudeMemory  Claude Code's memory folder for THIS project (~/.claude/projects/<project>/memory/),
 //                 so Claude can remember preferences and decisions across sessions. On by default.
+//   claudeScratchpad  Claude Code's per-session scratchpad for THIS project
+//                 (<tmp>/claude-<uid>/<project>/<session>/scratchpad/), where Claude drafts pages and
+//                 notes before publishing them. Temporary, never read back by the project. On by default.
 //   allow         extra absolute globs (~ is expanded), e.g. a scratch folder.
 // Nothing else outside the project is writable: not other projects' memory, not ~/.claude settings.
 export function allowedOutside(root, policy, absPath) {
-  const o = { claudeMemory: true, allow: [], ...(policy.outside || {}) };
+  const o = { claudeMemory: true, claudeScratchpad: true, allow: [], ...(policy.outside || {}) };
   const home = process.env.HOME || process.env.USERPROFILE || "";
   const abs = resolve(absPath).split(sep).join("/");
+  const enc = (x) => x.replace(/[^a-zA-Z0-9]/g, "-");
+  if (o.claudeScratchpad) {
+    const tmps = [...new Set([tmpdir(), "/tmp"].map((t) => resolve(t).split(sep).join("/").replace(/\/$/, "")))];
+    for (const t of tmps) {
+      const m = abs.startsWith(t + "/") && abs.slice(t.length + 1).match(/^claude-[^/]+\/([^/]+)\/[^/]+\/scratchpad\/./);
+      if (m && (m[1] === enc(resolve(root)) || m[1].endsWith("-" + enc(basename(root))))) return true;
+    }
+  }
   if (o.claudeMemory && home) {
     const projects = join(home, ".claude", "projects").split(sep).join("/") + "/";
     if (abs.startsWith(projects)) {
       const [dir, sub] = abs.slice(projects.length).split("/");
-      const enc = (x) => x.replace(/[^a-zA-Z0-9]/g, "-");
       const mine = dir === enc(resolve(root)) || dir.endsWith("-" + enc(basename(root)));
       if (mine && sub === "memory") return true;
     }

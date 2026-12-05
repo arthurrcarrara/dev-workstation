@@ -11,7 +11,7 @@
 // written to ~/.claude, so other projects and sessions are unaffected.
 // Re-running upgrades the harness (bin, hooks, profiles, templates, skills, agents) and never
 // touches the project's policy, config or knowledge.
-import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync, copyFileSync, appendFileSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync, copyFileSync, appendFileSync, rmSync } from "node:fs";
 import { join, resolve, dirname, relative, sep } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -49,11 +49,24 @@ const copyTree = (from, to) => {
 // 1. Harness copy (always refreshed).
 const H = join(src, "harness");
 const W = join(dst, ".workstation");
-for (const d of ["bin", "hooks", "profiles", "templates"]) copyTree(join(H, "workstation", d), join(W, d));
+// Harness-owned folders are mirrored: files the harness no longer ships are removed (e.g. an old
+// template), so an upgrade never leaves stale pieces behind. Your own profiles and skills are kept.
+const mirror = (from, to) => {
+  copyTree(from, to);
+  const want = new Set(walk(from));
+  if (existsSync(to)) for (const f of walk(to)) if (!want.has(f) && f !== "VERSION.json") { rmSync(join(to, f)); report.removed++; }
+};
+report.removed = 0;
+for (const d of ["bin", "hooks", "templates"]) mirror(join(H, "workstation", d), join(W, d));
+for (const p of readdirSync(join(H, "workstation", "profiles"))) mirror(join(H, "workstation", "profiles", p), join(W, "profiles", p));
 const installedClaude = [];
 for (const d of ["skills", "agents"]) {
   for (const n of readdirSync(join(H, "claude", d))) installedClaude.push(`.claude/${d}/${n}`);
-  copyTree(join(H, "claude", d), join(dst, ".claude", d));
+  for (const n of readdirSync(join(H, "claude", d))) {
+    const from = join(H, "claude", d, n);
+    if (statSync(from).isDirectory()) mirror(from, join(dst, ".claude", d, n));
+    else { mkdirSync(join(dst, ".claude", d), { recursive: true }); copyFileSync(from, join(dst, ".claude", d, n)); report.harness++; }
+  }
 }
 // Which workstation version is installed (shown in the console's Settings tab).
 {
@@ -76,6 +89,11 @@ if (resetPolicy && existsSync(join(W, "policy.json"))) {
 }
 seed(join(H, "workstation", "seed", "policy.json"), join(W, "policy.json"));
 seed(join(H, "workstation", "seed", "gitignore"), join(W, ".gitignore"));
+{ // Older installs: add any ignore lines the harness has since gained (e.g. policy.json.bak).
+  const have = readFileSync(join(W, ".gitignore"), "utf8");
+  const missing = readFileSync(join(H, "workstation", "seed", "gitignore"), "utf8").split("\n").filter((l) => l.trim() && !l.startsWith("#") && !have.split("\n").includes(l));
+  if (missing.length) writeFileSync(join(W, ".gitignore"), have.replace(/\n?$/, "\n") + missing.join("\n") + "\n");
+}
 if (!existsSync(join(W, "config.json"))) {
   const cfg = JSON.parse(readFileSync(join(H, "workstation", "seed", "config.json"), "utf8"));
   cfg.profile = profile;
@@ -87,7 +105,7 @@ for (const d of ["cards", "flows", "knowledge/rules", "knowledge/decisions/open"
   if (d !== "state" && !readdirSync(join(W, d)).length) writeFileSync(join(W, d, ".gitkeep"), "");
 }
 if (!existsSync(join(W, "knowledge", "brief.md"))) {
-  writeFileSync(join(W, "knowledge", "brief.md"), "# Project brief\n\nWhat Claude reads first about this project: purpose, main flows, stack, conventions, where things live.\nKept short. Changed through doc-sync.\n");
+  writeFileSync(join(W, "knowledge", "brief.md"), "# Project brief\n\nWhat Claude reads first about this project: purpose, main flows, stack, conventions, where things live.\nKept short. A card updates it on its own knowledge branch.\n");
 }
 
 // 3. Hooks in .claude/settings.local.json (merged, never replacing the project's settings).
@@ -129,10 +147,21 @@ if (!existsSync(join(W, ".git"))) {
   knowledge = "created";
 }
 spawnSync("node", [join(W, "bin", "gen-index.mjs")], { cwd: dst });
+const ident = git(W, "config", "user.email").status === 0 ? [] : ["-c", "user.name=workstation", "-c", "user.email=workstation@localhost"];
 if (knowledge === "created") {
   git(W, "add", "-A");
-  const hasIdentity = git(W, "config", "user.email").status === 0;
-  git(W, ...(hasIdentity ? [] : ["-c", "user.name=workstation", "-c", "user.email=workstation@localhost"]), "commit", "-q", "-m", "Workstation installed");
+  git(W, ...ident, "commit", "-q", "-m", "Workstation installed");
+} else {
+  // An upgrade commits only what the installer itself wrote, so the knowledge repo stays clean and
+  // start-card.mjs can run. Anything else uncommitted (yours, or a card's) is left as it is.
+  const mine = ["policy.json", ".gitignore", "config.json", "INDEX.md", "knowledge/brief.md", ...report.seeded.filter((p) => p.startsWith(".workstation/")).map((p) => p.slice(13).split(" ")[0])]
+    .filter((p, i, a) => a.indexOf(p) === i && existsSync(join(W, p)));
+  for (const d of ["cards", "flows", "knowledge/rules", "knowledge/decisions/open", "knowledge/decisions/adr", "knowledge/debt", "knowledge/architecture", "knowledge/generated"]) if (existsSync(join(W, d, ".gitkeep"))) mine.push(`${d}/.gitkeep`);
+  git(W, "add", "--", ...mine);
+  if (git(W, "diff", "--cached", "--quiet", "--", ...mine).status === 1) {
+    git(W, ...ident, "commit", "-q", "-m", "Workstation upgraded", "--", ...mine);
+    knowledge = "existing; the installer's changes are committed";
+  }
 }
 
 // 6. Policy older than the harness? Tell the human which settings are new (never edited for them).
@@ -150,7 +179,7 @@ const policyNote = rulesDiffer || newKeys.length
 const leak = isRepo ? git(dst, "status", "--porcelain", "--", ".workstation", ".claude", ".worktrees").stdout.trim() : "";
 
 console.log(`Workstation installed into ${dst} (profile: ${profile})
-  harness files: ${report.harness} refreshed
+  harness files: ${report.harness} refreshed${report.removed ? `, ${report.removed} stale removed` : ""}
   seeded: ${report.seeded.length ? report.seeded.join(", ") : "nothing (kept the project's own policy, config and knowledge)"}
   hooks: ${merged} merged into .claude/settings.local.json
   knowledge repo: ${knowledge} at .workstation/ (branch main = stable knowledge)

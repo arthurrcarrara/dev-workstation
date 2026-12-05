@@ -83,6 +83,7 @@ bin("set-role", ["rule-extractor"]);
 expect("rule-extractor writes business rules", 0, write(W("knowledge", "rules", "billing.md")));
 bin("set-role", ["session"]);
 expect("another repository is off limits", 2, write(join(OTHER, "x.js")));
+expect("the session can't create files in a card's folder", 2, write(W("cards", "CARD-1", "review-page.html")));
 // Claude Code's memory for THIS project is the one place outside the project agents may write.
 const HOME = join(tmp, "home");
 const memHook = (path) => spawnSync("node", [join(P, ".workstation", "hooks", "boundary-guard.mjs")], {
@@ -94,6 +95,12 @@ expect("Claude may write its memory for this project", 0, memHook(join(HOME, ".c
 expect("but not another project's memory", 2, memHook(join(HOME, ".claude", "projects", "-somewhere-else", "memory", "MEMORY.md")));
 expect("nor Claude's own settings", 2, memHook(join(HOME, ".claude", "settings.json")));
 expect("nor other files in this project's Claude folder", 2, memHook(join(HOME, ".claude", "projects", mineKey, "session.jsonl")));
+{
+  const pad = (dir) => join(tmpdir(), "claude-1000", dir, "1c66f03b", "scratchpad", "plan", "page.html");
+  expect("Claude's scratchpad for this project is writable", 0, memHook(pad(mineKey)));
+  expect("but not another project's scratchpad", 2, memHook(pad("-somewhere-else")));
+  expect("nor elsewhere in Claude's temp folder", 2, memHook(join(tmpdir(), "claude-1000", mineKey, "1c66f03b", "notes.txt")));
+}
 expect("scratch outside any repo is fine (shell)", 0, bash(`echo x > ${join(tmp, "scratch.txt")}`));
 
 // ---------- starting a card on YOUR branch ----------
@@ -359,6 +366,16 @@ check("console tells you to merge a finished discover card's knowledge", /CARD-3
 check("merge-knowledge still works by hand", bin("merge-knowledge", ["feature/discover-2"]).status === 0 && existsSync(W("knowledge", "rules", "more.md")));
 check("installer flags an older or customized policy", (() => { const pol = JSON.parse(readFileSync(W("policy.json"), "utf8")); pol.rules[0].description = "custom"; writeFileSync(W("policy.json"), JSON.stringify(pol)); const o = sh("node", [join(WS, "install.mjs"), P], WS).stdout; return /--reset-policy/.test(o); })());
 r = sh("node", [join(WS, "install.mjs"), P, "--reset-policy"], WS);
+check("policy.json.bak is never committed", !git(["ls-files"], W()).stdout.includes("policy.json.bak") && git(["status", "--porcelain"], W()).stdout.indexOf("policy.json.bak") === -1);
+bin("set-role", ["session"]);
+expect("outside a card, agents may commit on the knowledge repo's main", 0, bash("git -C .workstation commit -m upgrade"));
+expect("but not merge a card's knowledge into it", 2, bash("git -C .workstation merge feature/loyalty"));
+expect("nor reset it", 2, bash("git -C .workstation reset --hard HEAD~1"));
+expect("the project's own main is still protected", 2, bash("git commit -m x"));
+writeFileSync(W("templates", "card", "doc-changes.md"), "old");
+mkdirSync(W("profiles", "mine"), { recursive: true }); writeFileSync(W("profiles", "mine", "profile.json"), "{}");
+{ const o = sh("node", [join(WS, "install.mjs"), P], WS); check("an upgrade removes templates the harness no longer ships, and keeps your own profiles", !existsSync(W("templates", "card", "doc-changes.md")) && existsSync(W("profiles", "mine", "profile.json")) && existsSync(W("bin", "VERSION.json")) && /stale removed/.test(o.stdout), o.stdout + o.stderr); }
+check("an upgrade commits what the installer wrote, so start-card isn't blocked", git(["status", "--porcelain", "--", "policy.json", "INDEX.md"], W()).stdout.trim() === "", git(["status", "--porcelain"], W()).stdout);
 check("--reset-policy adopts the default and keeps a backup", r.status === 0 && existsSync(W("policy.json.bak")) && JSON.parse(readFileSync(W("policy.json"), "utf8")).rules[0].description !== "custom", r.stdout + r.stderr);
 
 // ---------- loop guard: real loops trip it, steady work doesn't ----------
@@ -455,6 +472,8 @@ writeFileSync(specPath, spec1);
 }
 
 check("project still has nothing visible to git", git(["status", "--porcelain"]).stdout.trim() === "", git(["status", "--porcelain"]).stdout);
+const _m = spawnSync("node", [W("hooks", "boundary-guard.mjs")], { input: JSON.stringify({ session_id: "x", cwd: P, tool_name: "Edit", tool_input: { file_path: W("knowledge", "brief.md"), old_string: "a", new_string: "b" } }), env: { ...process.env, CLAUDE_PROJECT_DIR: P }, encoding: "utf8" });
+check("a session editing shared knowledge is told to do it in a card, not to ask for a role", _m.status === 2 && /ride on a card/.test(_m.stderr + _m.stdout), _m.stderr + _m.stdout);
 if (process.env.WS_KEEP) console.log("kept " + P); else rmSync(tmp, { recursive: true, force: true });
 console.log(failed ? `\n${failed} failed` : "\nAll passed");
 process.exit(failed ? 1 : 0);

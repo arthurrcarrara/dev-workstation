@@ -31,7 +31,7 @@ const out = [
   "- `card:<ID>`: the active card (one per project). Code writes limited to its claims, on its branch.",
   "- `rule-extractor`: records business rules from code, specs or stakeholders.",
   "- `recipe-extractor`: drafts recipes (observable behavior) for a flow.",
-  "- `doc-sync`: applies proposed changes to shared knowledge.",
+  "- `doc-sync`: edits shared knowledge outside a card. Rarely needed: cards update it on their own branch. Only you take it.",
   "",
   "Agents may only enter a card from `session` and return to `session`; the other roles are set by the human: `! node .workstation/bin/set-role.mjs <role>`.",
   "",

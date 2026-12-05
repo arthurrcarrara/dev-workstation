@@ -135,9 +135,11 @@ Now the page is live: it updates within a second when the session writes a spec,
 | Plan | orchestrator: phases, tasks with done checks, claims | `check-card` + **your approval** |
 | Build | **card-builder** (sonnet), one task at a time; the orchestrator re-runs each done check | max 2 retries per task, then a DEC and you |
 | Review | **card-reviewer** (opus), never the author | must-fix = 0; max 2 rounds, then you |
-| Close | orchestrator: ADRs, doc-changes, pr.md, local commits | `check-card --done` |
+| Close | orchestrator: brief/architecture updates, ADRs, pr.md, local commits | `check-card --done` |
 
 Run the session on your strongest model: it plans and verifies; the subagents are pinned to theirs.
+`/prove-recipe` hands proof tests to **recipe-prover** (haiku), which writes one test per recipe
+(Given → setup, When → one trigger, each Then → one assertion); card-builder stays on sonnet for code.
 
 ## Recipes: observable behavior
 
@@ -170,7 +172,9 @@ A card is done only when all its recipes and keeps are locked.
 - `spec: <card or doc>`
 - `stakeholder: <who>, <date>`
 
-Rules go `draft` → `confirmed` → `locked`. A rule is locked once a recipe that cites it in `rules:` is proven. Cards and the `rule-extractor` role write them.
+Rules go `draft` → `confirmed` → `locked`. A rule is meant to lock once a recipe that cites it in
+`rules:` is proven, but nothing does that yet: `prove.mjs` locks the recipe only (see Known gaps).
+Cards and the `rule-extractor` role write them.
 
 ## Boundaries
 
@@ -190,7 +194,7 @@ Rules go `draft` → `confirmed` → `locked`. A rule is locked once a recipe th
 - **Protected branches** (`main`, `master`, `develop`, `release/*`, `hotfix/*`), other branches, a detached HEAD and other repositories are read-only.
 - **Everything stays local** (`allowPush: false`): no `git push`, no remote changes, no `gh pr create/merge/comment`, no `gh api` writes. Reading (`git fetch`, `gh pr view`) is fine.
 - **Always human-only:** `--no-verify`, `git -c core.hooksPath=…`, git config changes, `clean`, `filter-branch`, `update-ref`, `reflog`, `gc`, deleting or renaming protected branches, and `worktree remove --force`.
-- **The knowledge repo follows the same rules.** A card commits knowledge only on its same-named branch; its `main` changes only through a merge: `sync-knowledge.mjs` once the code has shipped, or `merge-knowledge.mjs` by you.
+- **The knowledge repo has its own rules.** Its `main` is not your project's `main`. A card commits knowledge only on its same-named branch. Outside a card, agents may commit on the knowledge `main` (an upgrade, a recipe drafted in session). A card's knowledge reaches it only through a merge: `sync-knowledge.mjs` once the code has shipped, or `merge-knowledge.mjs` by you.
 
 ## Shell commands
 
@@ -248,6 +252,8 @@ When it trips, the agent records what it tried in a DEC and asks you. After you'
 - **Never add a Stop hook that always blocks.** It forces Claude to keep going: the exact loop the guard prevents. (`inbox.mjs` blocks a stop only to deliver new console messages, each once.)
 - **An idle session can't be woken by the console.** Console messages arrive when Claude finishes a step or with your next message.
 - **Diagrams:** only mermaid `sequenceDiagram` and `flowchart`/`graph` are drawn; other kinds show their source.
+- **Rules don't lock themselves.** A rule cited by a locked recipe keeps its `draft` or `confirmed`
+  status until someone changes it by hand.
 
 ## Developing the workstation
 
@@ -255,5 +261,5 @@ When it trips, the agent records what it tried in a DEC and asks you. After you'
 install.mjs                     installer
 harness/workstation/            → <project>/.workstation/  (bin, hooks, profiles, templates, seed)
 harness/claude/                 → <project>/.claude/       (skills, agents, settings.hooks.json)
-tests/test-workstation.mjs      end-to-end: installs into a real temp project and exercises everything (128 checks)
+tests/test-workstation.mjs      end-to-end: installs into a real temp project and exercises everything
 ```

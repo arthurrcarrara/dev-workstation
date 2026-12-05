@@ -232,10 +232,9 @@
     {
       "path": ".workstation/cards/{id}/**",
       "kind": "card-owned",
-      "description": "Per-card spec, plan, tasks, claims and proposed doc changes. Only that card's agent edits it.",
+      "description": "Per-card spec, plan, tasks, claims and pr.md. Only that card's agent writes it (start-card.mjs creates it).",
       "create": [
-        "card:{id}",
-        "session"
+        "card:{id}"
       ],
       "edit": [
         "card:{id}"
@@ -262,7 +261,7 @@
     }
   ],
   "git": {
-    "$comment": "Agents write code only in a checkout (worktree or main) that is on a work branch; a card writes only on the branch it was started on (the feature branch you hand over). Protected branches, other branches and a detached HEAD are read-only. With allowPush=false, agents work and commit locally only. The knowledge repo (.workstation/) follows the same rules: its branches mirror the feature branches; its main is stable knowledge.",
+    "$comment": "Agents write code only in a checkout (worktree or main) that is on a work branch; a card writes only on the branch it was started on (the feature branch you hand over). Protected branches, other branches and a detached HEAD are read-only. With allowPush=false, agents work and commit locally only. The knowledge repo (.workstation/) has its own rules: its branches mirror the feature branches; its main is stable knowledge. Outside a card, agents may commit there; merges, rebases and resets into it go only through sync-knowledge.mjs and merge-knowledge.mjs.",
     "enabled": true,
     "protectedBranches": [
       "main",
@@ -287,8 +286,9 @@
     "mergeWhenShipped": true
   },
   "outside": {
-    "$comment": "Writes outside the project. Everything is blocked except: Claude Code's memory folder for this project (claudeMemory), so Claude can remember preferences and decisions across sessions; and any absolute globs in 'allow' (~ is expanded).",
+    "$comment": "Writes outside the project. Everything is blocked except: Claude Code's memory folder for this project (claudeMemory), so Claude can remember preferences and decisions across sessions; Claude Code's per-session scratchpad for this project (claudeScratchpad), for drafts and pages before they're published; and any absolute globs in 'allow' (~ is expanded).",
     "claudeMemory": true,
+    "claudeScratchpad": true,
     "allow": []
   },
   "loopGuard": {
