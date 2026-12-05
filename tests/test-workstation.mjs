@@ -17,7 +17,9 @@ const check = (desc, ok, detail = "") => {
   console.log(`${ok ? "PASS" : "FAIL"}  ${desc}${ok ? "" : "  " + String(detail).slice(0, 600)}`);
 };
 const sh = (cmd, a, cwd = P) => spawnSync(cmd, a, { cwd, encoding: "utf8" });
-const git = (a, cwd = P) => sh("git", a, cwd);
+// The test's own commits get a throwaway identity, so they work on a machine with no git user
+// (CI). The workstation's scripts are not given one: their own fallback stays under test.
+const git = (a, cwd = P) => sh("git", a[0] === "commit" ? ["-c", "user.name=t", "-c", "user.email=t@t", ...a] : a, cwd);
 const bin = (script, a = [], cwd = P) => sh("node", [join(P, ".workstation", "bin", `${script}.mjs`), ...a], cwd);
 const hook = (name, tool, toolInput, cwd = P) =>
   spawnSync("node", [join(P, ".workstation", "hooks", name)], {

@@ -13,8 +13,10 @@ const fail = (m) => {
   console.error(m);
   process.exit(1);
 };
+// A merge commit needs an author; machines with no git user (CI) get a local one.
+const id = git(w.dir, "config", "user.email") ? [] : ["-c", "user.name=workstation", "-c", "user.email=workstation@localhost"];
 const run = (...a) => {
-  const r = spawnSync("git", ["-C", w.dir, ...a], { encoding: "utf8" });
+  const r = spawnSync("git", ["-C", w.dir, ...id, ...a], { encoding: "utf8" });
   if (r.status !== 0) fail(`git ${a.join(" ")} failed:\n${r.stderr || r.stdout}`);
 };
 if (!branch) fail("Usage: merge-knowledge.mjs <branch> [--discard]");
