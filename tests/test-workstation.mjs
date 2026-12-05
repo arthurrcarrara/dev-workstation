@@ -1,0 +1,217 @@
+#!/usr/bin/env node
+// End-to-end tests against a real project with the workstation installed.
+//   node tests/test-workstation.mjs
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const WS = join(fileURLToPath(import.meta.url), "..", "..");
+const tmp = mkdtempSync(join(tmpdir(), "ws-e2e-"));
+const P = join(tmp, "legacy-app");
+const OTHER = join(tmp, "other-repo");
+let failed = 0;
+const check = (desc, ok, detail = "") => {
+  if (!ok) failed++;
+  console.log(`${ok ? "PASS" : "FAIL"}  ${desc}${ok ? "" : "  " + String(detail).slice(0, 600)}`);
+};
+const sh = (cmd, a, cwd = P) => spawnSync(cmd, a, { cwd, encoding: "utf8" });
+// The test's own commits get a throwaway identity, so they work on a machine with no git user
+// (CI). The workstation's scripts are not given one: their own fallback stays under test.
+const git = (a, cwd = P) => sh("git", a[0] === "commit" ? ["-c", "user.name=t", "-c", "user.email=t@t", ...a] : a, cwd);
+const bin = (script, a = [], cwd = P) => sh("node", [join(P, ".workstation", "bin", `${script}.mjs`), ...a], cwd);
+const hook = (name, tool, toolInput, cwd = P) =>
+  spawnSync("node", [join(P, ".workstation", "hooks", name)], {
+    input: JSON.stringify({ session_id: "t", cwd, tool_name: tool, tool_input: toolInput }),
+    env: { ...process.env, CLAUDE_PROJECT_DIR: P },
+    encoding: "utf8",
+  }).status;
+const write = (path, content = "x") => hook("boundary-guard.mjs", "Write", { file_path: path, content });
+const edit = (path, old_string, new_string) => hook("boundary-guard.mjs", "Edit", { file_path: path, old_string, new_string });
+const bash = (command, cwd = P) => hook("bash-guard.mjs", "Bash", { command }, cwd);
+const expect = (desc, want, got) => check(desc, got === want, `(expected ${want}, got ${got})`);
+const W = (...p) => join(P, ".workstation", ...p);
+
+// ---------- a project with history, and another repo ----------
+for (const d of [P, OTHER]) {
+  mkdirSync(d);
+  git(["init", "-q", "-b", "main"], d);
+  git(["config", "user.email", "t@t"], d);
+  git(["config", "user.name", "t"], d);
+}
+mkdirSync(join(P, "src", "header"), { recursive: true });
+mkdirSync(join(P, ".claude"));
+writeFileSync(join(P, "src", "header", "Header.jsx"), "export const Header = () => null;\n");
+writeFileSync(join(P, ".claude", "settings.json"), JSON.stringify({ model: "sonnet" }));
+git(["add", "-A"]);
+git(["commit", "-q", "-m", "init"]);
+git(["tag", "v1.4.0"]);
+
+// ---------- install ----------
+let r = sh("node", [join(WS, "install.mjs"), P], WS);
+check("install succeeds", r.status === 0, r.stdout + r.stderr);
+check("nothing is visible to the project's git", git(["status", "--porcelain"]).stdout.trim() === "", git(["status", "--porcelain"]).stdout);
+check("project's tracked .claude/settings.json untouched", JSON.parse(readFileSync(join(P, ".claude", "settings.json"), "utf8")).model === "sonnet" && !JSON.parse(readFileSync(join(P, ".claude", "settings.json"), "utf8")).hooks);
+check("hooks are in settings.local.json", JSON.parse(readFileSync(join(P, ".claude", "settings.local.json"), "utf8")).hooks.PreToolUse.length === 3);
+check("knowledge repo exists on main with a first commit", git(["symbolic-ref", "--short", "HEAD"], W()).stdout.trim() === "main" && git(["log", "--oneline"], W()).stdout.trim().length > 0);
+check("harness copies are not knowledge", !git(["ls-files"], W()).stdout.includes("bin/") && git(["ls-files"], W()).stdout.includes("policy.json"));
+writeFileSync(W("config.json"), JSON.stringify({ profile: "generic", sensors: { test: "exit 0" }, proof: { flow: "node {file}" } }));
+git(["commit", "-qam", "config"], W());
+r = sh("node", [join(WS, "install.mjs"), P], WS);
+check("re-install keeps the project's config", JSON.parse(readFileSync(W("config.json"), "utf8")).proof.flow === "node {file}");
+check("re-install doesn't duplicate hooks", JSON.parse(readFileSync(join(P, ".claude", "settings.local.json"), "utf8")).hooks.PreToolUse.length === 3);
+check("re-install keeps the project invisible", git(["status", "--porcelain"]).stdout.trim() === "");
+
+// ---------- before any card: main checkout is on main (protected) ----------
+expect("code write on main is blocked", 2, write(join(P, "src", "header", "Header.jsx")));
+expect("shell write on main is blocked", 2, bash("echo x > src/header/Header.jsx"));
+expect("commit on main is blocked", 2, bash("git commit -m x"));
+expect("reading is fine", 0, bash("git status && git log --oneline -3 && cat src/header/Header.jsx"));
+expect("harness: hooks can't be edited", 2, write(W("hooks", "lib.mjs")));
+expect("harness: policy can't be edited", 2, write(W("policy.json")));
+expect("harness: local settings can't be edited", 2, write(join(P, ".claude", "settings.local.json")));
+expect("harness: skills can't be edited", 2, write(join(P, ".claude", "skills", "work-card", "SKILL.md")));
+expect("harness: project git internals", 2, write(join(P, ".git", "config")));
+expect("harness: knowledge git internals", 2, write(W(".git", "config")));
+expect("INDEX.md is generated", 2, write(W("INDEX.md")));
+expect("session can open a decision", 0, write(W("knowledge", "decisions", "open", "DEC-001.md")));
+expect("only doc-sync edits the brief", 2, write(W("knowledge", "brief.md")));
+expect("another repository is off limits", 2, write(join(OTHER, "x.js")));
+expect("scratch outside any repo is fine (shell)", 0, bash(`echo x > ${join(tmp, "scratch.txt")}`));
+
+// ---------- starting a card on YOUR branch ----------
+r = bin("start-card", ["--branch", "feature/loyalty", "--type", "new"]);
+check("start-card requires the branch to exist (you create it)", r.status === 1 && /Create it yourself/.test(r.stderr), r.stderr);
+r = bin("start-card", ["--branch", "main", "--type", "new"]);
+check("start-card refuses a protected branch", r.status === 1, r.stderr);
+git(["branch", "feature/loyalty", "v1.4.0"]);
+r = bin("start-card", ["--branch", "feature/loyalty", "--type", "new", "--title", "Loyalty points"]);
+const WT = join(P, ".worktrees", "feature-loyalty");
+check("start-card picks up your branch in a worktree", r.status === 0 && existsSync(WT) && git(["symbolic-ref", "--short", "HEAD"], WT).stdout.trim() === "feature/loyalty", r.stdout + r.stderr);
+check("card id assigned automatically", existsSync(W("cards", "CARD-1", "spec.md")));
+check("card is bound to your branch", /^branch: feature\/loyalty$/m.test(readFileSync(W("cards", "CARD-1", "spec.md"), "utf8")));
+check("knowledge repo is on the same-named branch", git(["symbolic-ref", "--short", "HEAD"], W()).stdout.trim() === "feature/loyalty");
+check("role is the card", readFileSync(W("state", "role"), "utf8").trim() === "card:CARD-1");
+check("project and worktree still clean", git(["status", "--porcelain"]).stdout.trim() === "" && git(["status", "--porcelain"], WT).stdout.trim() === "");
+r = bin("start-card", ["--branch", "feature/loyalty", "--type", "new"]);
+check("one active card at a time", r.status === 1 && /is active/.test(r.stderr), r.stderr);
+
+// ---------- writing as the card ----------
+expect("card edits its own folder", 0, write(W("cards", "CARD-1", "plan.md")));
+expect("card can't edit another card", 2, write(W("cards", "CARD-2", "plan.md")));
+expect("card log only via scripts", 2, write(W("cards", "CARD-1", "log.jsonl")));
+expect("code in the main checkout (on main) is blocked", 2, write(join(P, "src", "header", "Header.jsx")));
+expect("unclaimed code in its worktree is blocked", 2, write(join(WT, "src", "loyalty", "Points.jsx")));
+writeFileSync(W("cards", "CARD-1", "claims.md"), "```claims\nsrc/loyalty/**\ne2e/loyalty/**\n```\n");
+expect("claimed code in its worktree is allowed", 0, write(join(WT, "src", "loyalty", "Points.jsx")));
+expect("claimed code via shell in its worktree is allowed", 0, bash(`echo x > ${join(WT, "src", "loyalty", "x.js")}`));
+expect("relative shell write from the worktree is judged there", 0, bash("echo x > src/loyalty/y.js", WT));
+expect("legacy code outside claims stays untouched", 2, write(join(WT, "src", "header", "Header.jsx")));
+expect("card creates an ADR", 0, write(W("knowledge", "decisions", "adr", "ADR-001.md")));
+expect("card creates debt", 0, write(W("knowledge", "debt", "DEBT-001.md")));
+writeFileSync(W("knowledge", "debt", "DEBT-001.md"), "x");
+expect("card can't edit existing debt", 2, edit(W("knowledge", "debt", "DEBT-001.md"), "x", "y"));
+expect("card commits code on its branch", 0, bash("git commit -m x", WT));
+expect("card commits knowledge on its mirrored branch", 0, bash(`git -C ${W()} commit -m x`));
+expect("card can't push", 2, bash("git push origin feature/loyalty", WT));
+expect("card can't open PRs", 2, bash("gh pr create --title x --body y"));
+expect("gh reads are fine", 0, bash("gh pr list && gh api repos/o/r"));
+expect("card can't switch roles", 2, bash("node .workstation/bin/set-role.mjs doc-sync"));
+expect("card may return to session", 0, bash("node .workstation/bin/set-role.mjs session"));
+expect("agents can't reset the loop guard", 2, bash("node .workstation/bin/reset-guard.mjs"));
+expect("agents can't merge knowledge", 2, bash("node .workstation/bin/merge-knowledge.mjs feature/loyalty"));
+expect("no --no-verify", 2, bash("git commit --no-verify -m x", WT));
+expect("no git config changes", 2, bash("git config core.hooksPath /dev/null"));
+expect("no hooksPath override", 2, bash("git -c core.hooksPath=/dev/null commit -m x", WT));
+expect("no git clean", 2, bash("git clean -fdx", WT));
+expect("no remote changes", 2, bash("git remote add x https://e.com/x.git"));
+
+// A card is bound to its branch: another work branch is not its own.
+git(["branch", "feature/other", "v1.4.0"]);
+git(["worktree", "add", "-q", join(P, ".worktrees", "feature-other"), "feature/other"]);
+expect("card can't write in another feature's checkout", 2, write(join(P, ".worktrees", "feature-other", "src", "loyalty", "z.js")));
+expect("card can't commit in another feature's checkout", 2, bash("git commit -m x", join(P, ".worktrees", "feature-other")));
+
+// ---------- recipes ----------
+const recipe = (id, { status = "draft", evidence = "- src/header/Header.jsx:1", proof = "null", open = "[]", when = ["- Click the points badge"] } = {}) => {
+  const [flow, file] = id.split("/");
+  mkdirSync(W("flows", flow), { recursive: true });
+  writeFileSync(W("flows", flow, `${file}.recipe.md`), [
+    "---", `id: ${id}`, `flow: ${flow}`, `step: ${file.slice(0, 2)}`, "kind: happy", `status: ${status}`, "rules: []", "components: []",
+    "proofLevel: flow", `proof: ${proof}`, `open: ${open}`, "confirmedBy: null", "---", `# ${file}`, "", "## Given", "- Logged in", "",
+    "## When", ...when, "", "## Then", "- Points total is shown", "", "## Evidence", evidence, "",
+  ].join("\n"));
+};
+recipe("header/01-render");
+expect("agent can't confirm a recipe by hand", 2, edit(W("flows", "header", "01-render.recipe.md"), "status: draft", "status: confirmed"));
+expect("recipes can't be edited via shell", 2, bash(`sed -i 's/draft/locked/' ${W("flows", "header", "01-render.recipe.md")}`));
+recipe("header/02-two", { when: ["- Click", "- Click again"] });
+r = bin("check-recipes");
+check("check-recipes rejects two Whens", r.status === 1 && /exactly one user action/.test(r.stdout), r.stdout);
+rmSync(W("flows", "header", "02-two.recipe.md"));
+r = bin("confirm-recipe", ["header/01-render", "--by", "recipe-reviewer"]);
+check("confirm-recipe promotes a valid draft", r.status === 0 && /status: confirmed/.test(readFileSync(W("flows", "header", "01-render.recipe.md"), "utf8")), r.stdout + r.stderr);
+check("FLOW.md generated", existsSync(W("flows", "header", "FLOW.md")));
+
+// Proof tests are code: they live in the card's worktree.
+const rf = W("flows", "header", "01-render.recipe.md");
+writeFileSync(rf, readFileSync(rf, "utf8").replace("proof: null", "proof: e2e/loyalty/header-01.mjs"));
+mkdirSync(join(WT, "e2e", "loyalty"), { recursive: true });
+writeFileSync(join(WT, "e2e", "loyalty", "header-01.mjs"), "process.exit(1)");
+bin("set-role", ["card", "CARD-1"]);
+r = bin("prove", ["header/01-render", "--expect-fail"]);
+check("prove runs in the card's worktree (test-first: fails)", r.status === 0 && /fails as expected/.test(r.stdout) && r.stdout.includes(WT), r.stdout + r.stderr);
+writeFileSync(join(WT, "e2e", "loyalty", "header-01.mjs"), "process.exit(0)");
+r = bin("prove", ["header/01-render"]);
+check("passing proof locks the recipe", r.status === 0 && /status: locked/.test(readFileSync(rf, "utf8")), r.stdout + r.stderr);
+expect("locked recipe can't be edited", 2, edit(rf, "- Points total is shown", "- Nothing"));
+expect("explicit unlock (new card) is allowed", 0, edit(rf, "status: locked", "status: draft"));
+check("check-recipes verifies the proof exists in the card checkout", bin("check-recipes").status === 0);
+
+// ---------- card checks ----------
+const spec = W("cards", "CARD-1", "spec.md");
+writeFileSync(spec, readFileSync(spec, "utf8").replace("- [ ] ...", "- [ ] Points shown in the header").replace("recipes: []", "recipes: [loyalty/01-points]").replace("keeps: []", "keeps: [header/01-render]"));
+r = bin("check-card", ["CARD-1", "--intake"]);
+check("intake flags a missing recipe", r.status === 1 && /loyalty\/01-points does not exist/.test(r.stdout), r.stdout);
+recipe("loyalty/01-points", { evidence: "- .workstation/cards/CARD-1/spec.md" });
+check("intake passes with recipes and keeps", bin("check-card", ["CARD-1", "--intake"]).status === 0);
+writeFileSync(W("cards", "CARD-1", "plan.md"), "## Phases\n- understand: x\n- spec: x\n- implement: x\n- verify: x\n");
+writeFileSync(W("cards", "CARD-1", "tasks.md"), "| # | Phase | Task | Done check | Status |\n|---|---|---|---|---|\n| 1 | implement | Badge | node .workstation/bin/run-sensors.mjs | todo |\n");
+r = bin("check-card", ["CARD-1"]);
+check("keeps force lock-behavior", r.status === 1 && /requires phase 'lock-behavior'/.test(r.stdout), r.stdout);
+r = bin("check-card", ["CARD-1", "--done"]);
+check("done requires everything locked and tasks done", r.status === 1 && /not locked/.test(r.stdout) && /not done/.test(r.stdout), r.stdout);
+r = bin("run-sensors");
+check("sensors run in the card's worktree", r.status === 0 && r.stdout.includes(WT), r.stdout);
+
+// ---------- metrics ----------
+bin("card-log", ["CARD-1", "review", "mustFix=1", "round=1"]);
+bin("card-log", ["CARD-1", "human-intervention", "reason=claim"]);
+r = bin("card-report", ["--json"]);
+const row = JSON.parse(r.stdout).find((x) => x.id === "CARD-1");
+check("card report counts events", row && row.reviewRounds === 1 && row.mustFix === 1 && row.interventions === 1, r.stdout);
+
+// ---------- closing: knowledge merges after the code (human) ----------
+git(["add", "-A"], W());
+git(["commit", "-qm", "card knowledge"], W());
+bin("set-role", ["session"]);
+r = bin("merge-knowledge", ["feature/loyalty"]);
+check("merge-knowledge brings the card's knowledge into stable main", r.status === 0 && git(["symbolic-ref", "--short", "HEAD"], W()).stdout.trim() === "main" && existsSync(W("cards", "CARD-1", "spec.md")), r.stdout + r.stderr);
+
+// ---------- discover cards write no code ----------
+git(["branch", "feature/discover-header", "v1.4.0"]);
+r = bin("start-card", ["--branch", "feature/discover-header", "--type", "discover", "--title", "Map the header"]);
+check("discover card starts", r.status === 0, r.stderr);
+writeFileSync(W("cards", "CARD-2", "claims.md"), "```claims\nsrc/**\n```\n");
+expect("discover card can't write code even if claimed", 2, write(join(P, ".worktrees", "feature-discover-header", "src", "header", "Header.jsx")));
+expect("discover card writes its knowledge", 0, write(W("cards", "CARD-2", "plan.md")));
+
+// ---------- loop guard ----------
+const codes = Array.from({ length: 6 }, () => spawnSync("node", [W("hooks", "loop-guard.mjs")], { input: JSON.stringify({ session_id: "loop", cwd: P, tool_name: "Bash", tool_input: { command: "npm test" } }), env: { ...process.env, CLAUDE_PROJECT_DIR: P } }).status);
+check("loop guard blocks the 6th identical command", codes.slice(0, 5).every((c) => c === 0) && codes[5] === 2, codes.join(","));
+
+check("project still has nothing visible to git", git(["status", "--porcelain"]).stdout.trim() === "", git(["status", "--porcelain"]).stdout);
+rmSync(tmp, { recursive: true, force: true });
+console.log(failed ? `\n${failed} failed` : "\nAll passed");
+process.exit(failed ? 1 : 0);

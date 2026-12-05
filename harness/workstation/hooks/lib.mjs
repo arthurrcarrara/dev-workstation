@@ -1,0 +1,376 @@
+// Shared helpers for the workstation (hooks and scripts). Node built-ins only.
+//
+// Layout inside a project:
+//   <project>/.workstation/      workstation data + harness copy (nested local git repo, excluded)
+//   <project>/.claude/           local Claude files (settings.local.json, skills, agents; excluded)
+//   <project>/.worktrees/<b>/    worktrees of the project on a card's branch
+// Code is written only in a checkout of the card's branch (a worktree, or the main checkout
+// when that branch is checked out there).
+import { readFileSync, existsSync, appendFileSync, readdirSync, statSync } from "node:fs";
+import { join, relative, isAbsolute, sep, dirname, resolve } from "node:path";
+import { spawnSync } from "node:child_process";
+
+// ---------- basics ----------
+export function readStdin() {
+  try {
+    return JSON.parse(readFileSync(0, "utf8") || "{}");
+  } catch {
+    return {};
+  }
+}
+
+export function deny(reason) {
+  // Exit code 2 blocks the tool call; stderr is shown to Claude.
+  process.stderr.write(reason + "\n");
+  process.exit(2);
+}
+
+// The project root is the nearest directory (upwards) that holds .workstation/policy.json.
+export function findRoot(start = process.cwd()) {
+  let dir = resolve(start);
+  while (true) {
+    if (existsSync(join(dir, ".workstation", "policy.json"))) return dir;
+    const up = dirname(dir);
+    if (up === dir) return null;
+    dir = up;
+  }
+}
+
+export function projectRoot(input = {}) {
+  return findRoot(process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd()) || process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
+}
+
+export function rootOrExit(start) {
+  const r = findRoot(start);
+  if (!r) {
+    console.error("No workstation here: run from a project where the workstation is installed (it has .workstation/policy.json).");
+    process.exit(1);
+  }
+  return r;
+}
+
+export const ws = (root) => {
+  const d = join(root, ".workstation");
+  return {
+    dir: d,
+    policy: join(d, "policy.json"),
+    config: join(d, "config.json"),
+    cards: join(d, "cards"),
+    flows: join(d, "flows"),
+    knowledge: join(d, "knowledge"),
+    templates: join(d, "templates"),
+    profiles: join(d, "profiles"),
+    state: join(d, "state"),
+    role: join(d, "state", "role"),
+    index: join(d, "INDEX.md"),
+  };
+};
+
+export const loadPolicy = (root) => JSON.parse(readFileSync(ws(root).policy, "utf8"));
+
+// Project config + profile. Project overrides win over profile defaults.
+export function loadProject(root) {
+  const w = ws(root);
+  const cfg = existsSync(w.config) ? JSON.parse(readFileSync(w.config, "utf8")) : { profile: "generic" };
+  const profFile = join(w.profiles, cfg.profile, "profile.json");
+  if (!existsSync(profFile)) throw new Error(`Profile '${cfg.profile}' not found at .workstation/profiles/${cfg.profile}/profile.json`);
+  const profile = JSON.parse(readFileSync(profFile, "utf8"));
+  return {
+    cfg,
+    profile,
+    sensors: { ...profile.sensors, ...(cfg.sensors || {}) },
+    proof: Object.fromEntries(Object.entries({ ...(profile.proof || {}), ...(cfg.proof || {}) }).filter(([k]) => !k.startsWith("$"))),
+  };
+}
+
+// Active role. One active card per project at a time. No file = "session".
+export function currentRole(root) {
+  const f = ws(root).role;
+  if (!existsSync(f)) return "session";
+  return readFileSync(f, "utf8").trim() || "session";
+}
+
+// ---------- globs and policy rules ----------
+// Glob -> RegExp. Supports **, *, ? and {id} (captures one path segment).
+export function globToRegex(glob) {
+  let re = "";
+  for (let i = 0; i < glob.length; i++) {
+    const c = glob[i];
+    if (glob.startsWith("{id}", i)) {
+      re += "(?<id>[^/]+)";
+      i += 3;
+    } else if (c === "*" && glob[i + 1] === "*") {
+      if (glob[i + 2] === "/") {
+        re += "(?:.*/)?";
+        i += 2;
+      } else {
+        re += ".*";
+        i += 1;
+      }
+    } else if (c === "*") re += "[^/]*";
+    else if (c === "?") re += "[^/]";
+    else re += c.replace(/[.+^$()|[\]\\]/g, "\\$&");
+  }
+  return new RegExp("^" + re + "$");
+}
+
+export function matchRule(policy, relPath) {
+  for (const rule of policy.rules) {
+    const m = globToRegex(rule.path).exec(relPath);
+    if (m) return { rule, id: m.groups?.id };
+  }
+  return null;
+}
+
+export function roleAllowed(allowed, role, id) {
+  return allowed.some((a) => {
+    const want = id ? a.replace("{id}", id) : a;
+    if (want === "*") return true;
+    if (want.endsWith(":*")) return role.startsWith(want.slice(0, -1));
+    return want === role;
+  });
+}
+
+// ---------- cards ----------
+export function readFrontMatter(file) {
+  if (!existsSync(file)) return null;
+  const m = readFileSync(file, "utf8").match(/^---\n([\s\S]*?)\n---/);
+  if (!m) return {};
+  const out = {};
+  for (const line of m[1].split("\n")) {
+    const kv = line.match(/^(\w+):\s*(.*)$/);
+    if (!kv) continue;
+    let v = kv[2].trim();
+    if (v.startsWith("[")) v = v.slice(1, -1).split(",").map((s) => s.trim()).filter(Boolean);
+    out[kv[1]] = v;
+  }
+  return out;
+}
+
+export const cardSpec = (root, id) => readFrontMatter(join(ws(root).cards, id, "spec.md"));
+export const cardType = (root, id) => cardSpec(root, id)?.type;
+export const cardBranch = (root, id) => cardSpec(root, id)?.branch || null;
+
+export function readClaims(root, cardId) {
+  const f = join(ws(root).cards, cardId, "claims.md");
+  if (!existsSync(f)) return null;
+  const block = readFileSync(f, "utf8").match(/```claims\n([\s\S]*?)```/);
+  if (!block) return [];
+  return block[1].split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+}
+
+export function logCardEvent(root, role, event, detail = {}) {
+  try {
+    if (!role.startsWith("card:")) return;
+    const dir = join(ws(root).cards, role.slice(5));
+    if (!existsSync(dir)) return;
+    appendFileSync(join(dir, "log.jsonl"), JSON.stringify({ at: new Date().toISOString(), event, ...detail }) + "\n");
+  } catch {}
+}
+
+// ---------- git ----------
+export function git(dir, ...args) {
+  const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8" });
+  return r.status === 0 ? r.stdout.trim() : null;
+}
+
+// Checkout root, branch (null = detached) and common git dir of the repository containing `path`.
+export function gitContext(path) {
+  let dir = path;
+  while (dir && !existsSync(dir)) dir = dirname(dir);
+  if (dir && existsSync(dir) && !statSync(dir).isDirectory()) dir = dirname(dir);
+  const top = dir && git(dir, "rev-parse", "--show-toplevel");
+  if (!top) return null;
+  return {
+    top,
+    branch: git(top, "symbolic-ref", "--quiet", "--short", "HEAD"),
+    common: git(top, "rev-parse", "--path-format=absolute", "--git-common-dir"),
+  };
+}
+
+export const branchMatches = (patterns = [], name) => !!name && patterns.some((p) => globToRegex(p).test(name));
+
+// Is writing allowed on this checkout's branch for this role? A card writes only on its own branch.
+export function checkGit(root, policy, ctx, role) {
+  const g = policy.git;
+  if (!g?.enabled || !ctx) return null;
+  const how = "Code is written in the checkout of the card's branch (node .workstation/bin/start-card.mjs --branch <your-feature-branch>).";
+  if (!ctx.branch) return `Git scope: ${ctx.top} is on a detached HEAD; agents only write on a work branch. ${how}`;
+  if (branchMatches(g.protectedBranches, ctx.branch)) return `Git scope: '${ctx.branch}' is a protected branch; agents never write on it. ${how}`;
+  if (!branchMatches(g.workBranches, ctx.branch)) return `Git scope: '${ctx.branch}' is not a work branch (${g.workBranches.join(", ")}). ${how}`;
+  if (role.startsWith("card:")) {
+    const want = cardBranch(root, role.slice(5));
+    if (!want) return `Git scope: card ${role.slice(5)} has no branch in its spec. Start it with start-card.mjs --branch <branch>.`;
+    if (ctx.branch !== want) return `Git scope: card ${role.slice(5)} works only on '${want}', but ${ctx.top} is on '${ctx.branch}'.`;
+  }
+  return null;
+}
+
+// Where is `branch` checked out? Returns the checkout path or null.
+export function checkoutOf(root, branch) {
+  const out = git(root, "worktree", "list", "--porcelain");
+  if (!out) return null;
+  for (const block of out.split("\n\n")) {
+    const path = block.match(/^worktree (.+)$/m)?.[1];
+    const b = block.match(/^branch refs\/heads\/(.+)$/m)?.[1];
+    if (b === branch) return path;
+  }
+  return null;
+}
+
+// Classify a write target:
+//   data:  inside .workstation/ (rel from project root; git = knowledge repo)
+//   code:  inside a checkout of the project repository (rel from that checkout; git = that checkout)
+// Anything else is outside the project.
+export function classify(root, absPath) {
+  const abs = resolve(absPath);
+  const wsDir = ws(root).dir;
+  if (abs === wsDir || abs.startsWith(wsDir + sep)) {
+    const kctx = gitContext(wsDir);
+    return { zone: "data", rel: relative(root, abs).split(sep).join("/"), ctx: kctx && kctx.top === wsDir ? kctx : null };
+  }
+  const projectCtx = gitContext(root);
+  const ctx = gitContext(abs);
+  if (projectCtx && ctx) {
+    if (ctx.common !== projectCtx.common) return { error: `Boundary: ${abs} belongs to another repository. Writes stay inside this project.` };
+    return { zone: "code", rel: relative(ctx.top, abs).split(sep).join("/"), ctx };
+  }
+  const rel = relative(root, abs).split(sep).join("/");
+  if (!projectCtx && !rel.startsWith("..") && !isAbsolute(rel)) return { zone: "code", rel, ctx: null }; // project without git
+  return { error: `Boundary: ${abs} is outside the project. Writes stay inside the project and its worktrees.`, outside: true };
+}
+
+// The single write decision. Returns a denial reason or null.
+export function checkWrite(root, policy, role, relPath, isEdit) {
+  const hit = matchRule(policy, relPath);
+  if (!hit) return null;
+  const { rule, id } = hit;
+  const action = isEdit ? "edit" : "create";
+  const allowed = rule[action] || [];
+
+  if (!roleAllowed(allowed, role, id)) {
+    const who = allowed.length ? allowed.map((a) => (id ? a.replace("{id}", id) : a)).join(", ") : "nobody (humans/scripts only)";
+    const hint =
+      rule.kind === "sync-only" || (rule.kind === "append-only" && isEdit)
+        ? " Propose the change in .workstation/cards/<ID>/doc-changes.md instead; doc-sync applies it."
+        : rule.kind === "append-only"
+        ? " Create a new file instead of editing an existing one."
+        : "";
+    return `Boundary: role '${role}' may not ${action} ${relPath} [${rule.kind}: ${rule.description}] Allowed: ${who}.${hint}`;
+  }
+
+  if (rule.claimsRequired && role.startsWith("card:")) {
+    const card = role.slice(5);
+    const types = Object.keys(loadProject(root).profile.cardTypes);
+    const type = cardType(root, card);
+    if (!types.includes(type)) return `Boundary: card ${card} has no valid type. Set 'type: ${types.join(" | ")}' in .workstation/cards/${card}/spec.md.`;
+    if (type === "discover") return `Boundary: card ${card} is 'discover': it gathers knowledge and writes no code.`;
+    const claims = readClaims(root, card);
+    if (claims === null) return `Boundary: card ${card} has no claims.md. Declare the files you will touch before writing code.`;
+    if (!claims.some((g) => globToRegex(g).test(relPath))) {
+      return `Boundary: ${relPath} is not in .workstation/cards/${card}/claims.md. Add it to the claims or leave it alone.`;
+    }
+  }
+  return null;
+}
+
+// Full decision for a file write at absPath.
+export function judgeWrite(root, absPath, isEditFn, extra = () => null) {
+  const t = classify(root, absPath);
+  if (t.error) return { reason: t.error, outside: t.outside };
+  const policy = loadPolicy(root);
+  const role = currentRole(root);
+  const isEdit = isEditFn(t);
+  // Knowledge writes are judged on the knowledge repo's branch only for card roles (a card's
+  // knowledge lives on its mirrored branch); other roles write stable knowledge for the human to commit.
+  const gitReason = t.zone === "code" || role.startsWith("card:") ? checkGit(root, policy, t.ctx, role) : null;
+  return { reason: checkWrite(root, policy, role, t.rel, isEdit) || extra(t, role) || gitReason, t, role };
+}
+
+// ---------- UX recipes ----------
+export const RECIPE_KINDS = ["happy", "edge", "error", "empty", "loading", "permission"];
+export const RECIPE_STATUSES = ["draft", "confirmed", "locked"];
+export const RECIPE_REL = /^\.workstation\/flows\/[^_][^/]*\/[^/]+\.recipe\.md$/;
+
+export const recipePath = (root, id) => join(ws(root).flows, `${id}.recipe.md`);
+
+export function parseRecipe(text) {
+  const m = text.match(/^---\n([\s\S]*?)\n---/);
+  const fm = {};
+  if (m) {
+    for (const line of m[1].split("\n")) {
+      const kv = line.match(/^(\w+):\s*(.*)$/);
+      if (!kv) continue;
+      let v = kv[2].trim();
+      if (v === "null" || v === "") v = null;
+      else if (v.startsWith("[")) v = v.slice(1, -1).split(",").map((s) => s.trim()).filter(Boolean);
+      fm[kv[1]] = v;
+    }
+  }
+  const section = (name) => {
+    const s = text.match(new RegExp(`^## ${name}\\n([\\s\\S]*?)(?=^## |<!--|$(?![\\s\\S]))`, "m"));
+    return s ? s[1].split("\n").filter((l) => /^- \S/.test(l) && !/^- <.*>$/.test(l.trim())) : [];
+  };
+  return { fm, given: section("Given"), when: section("When"), then: section("Then"), evidence: section("Evidence") };
+}
+
+export function readRecipe(root, id) {
+  const f = recipePath(root, id);
+  return existsSync(f) ? parseRecipe(readFileSync(f, "utf8")) : null;
+}
+
+// Structural problems for one recipe. Proof existence is checked against codeRoot when given
+// (the checkout where the proof test lives); proof tests are code, on the feature branch.
+export function recipeProblems(id, r, proofLevels, codeRoot = null) {
+  const p = [];
+  const [flow, file] = id.split("/");
+  if (r.fm.id !== id) p.push(`id '${r.fm.id}' does not match its path (${id})`);
+  if (r.fm.flow !== flow) p.push(`flow '${r.fm.flow}' does not match folder '${flow}'`);
+  if (!/^\d{2}[a-z]?$/.test(r.fm.step || "") || !file.startsWith(r.fm.step + "-")) p.push(`step '${r.fm.step}' must be NN or NNa and prefix the file name`);
+  if (!RECIPE_KINDS.includes(r.fm.kind)) p.push(`kind must be one of ${RECIPE_KINDS.join(", ")}`);
+  if (!RECIPE_STATUSES.includes(r.fm.status)) p.push(`status must be one of ${RECIPE_STATUSES.join(", ")}`);
+  if (!r.given.length) p.push("Given is empty");
+  if (r.when.length !== 1) p.push(`When must have exactly one user action (has ${r.when.length})`);
+  if (r.then.length < 1 || r.then.length > 5) p.push(`Then must have 1 to 5 assertions (has ${r.then.length})`);
+  if (r.fm.proofLevel && proofLevels && !proofLevels.includes(r.fm.proofLevel)) p.push(`proofLevel '${r.fm.proofLevel}' is not in the profile (${proofLevels.join(", ")})`);
+  if (r.fm.status !== "draft") {
+    if ((r.fm.open || []).length) p.push(`status '${r.fm.status}' but open decisions remain: ${r.fm.open.join(", ")}`);
+    if (!r.fm.confirmedBy) p.push(`status '${r.fm.status}' but confirmedBy is empty`);
+  }
+  if (r.fm.status === "locked" && !r.fm.proof) p.push("locked but has no proof");
+  if (r.fm.status === "locked" && codeRoot && r.fm.proof && !existsSync(join(codeRoot, r.fm.proof))) p.push(`locked but proof '${r.fm.proof}' does not exist in ${codeRoot}`);
+  return p;
+}
+
+export function listRecipes(root, flowFilter) {
+  const base = ws(root).flows;
+  if (!existsSync(base)) return [];
+  return readdirSync(base)
+    .filter((d) => !d.startsWith("_") && (!flowFilter || d === flowFilter) && statSync(join(base, d)).isDirectory())
+    .flatMap((d) => readdirSync(join(base, d)).filter((f) => f.endsWith(".recipe.md")).map((f) => `${d}/${f.replace(/\.recipe\.md$/, "")}`))
+    .sort();
+}
+
+// Agents may not promote a recipe to confirmed/locked by hand, may not edit a locked recipe
+// except to unlock it (status back to draft), and modernize cards may not unlock at all.
+export function recipeStatusViolation(root, relPath, toolName, toolInput, role) {
+  if (!RECIPE_REL.test(relPath)) return null;
+  const file = join(root, relPath);
+  const before = existsSync(file) ? parseRecipe(readFileSync(file, "utf8")).fm.status : null;
+  const texts =
+    toolName === "Write" ? [toolInput.content || ""]
+    : toolName === "MultiEdit" ? (toolInput.edits || []).map((e) => e.new_string || "")
+    : [toolInput.new_string || ""];
+  const written = texts.map((t) => t.match(/^status:\s*(\w+)/m)?.[1]).filter(Boolean);
+  const after = written.at(-1) ?? before;
+  if (after !== before && (after === "confirmed" || after === "locked")) {
+    return `Recipe ${relPath}: status '${after}' can't be written by hand. Use node .workstation/bin/${after === "confirmed" ? "confirm-recipe.mjs" : "prove.mjs"} so the checks actually run.`;
+  }
+  if (before === "locked") {
+    if (after !== "draft") return `Recipe ${relPath} is locked; its behavior is proven by a test. To change it, unlock it explicitly by setting 'status: draft' in the same edit (it must be re-confirmed and re-proven).`;
+    if (role.startsWith("card:") && cardType(root, role.slice(5)) === "modernize") {
+      return `Recipe ${relPath} is locked and card ${role.slice(5)} is 'modernize': locked behavior must not change in a modernize card.`;
+    }
+  }
+  return null;
+}

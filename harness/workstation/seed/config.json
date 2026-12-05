@@ -1,0 +1,6 @@
+{
+  "$comment": "Project config. 'profile' picks .workstation/profiles/<name>/profile.json; 'sensors' and 'proof' override the profile's commands ({file} = a recipe's proof test, relative to the code checkout).",
+  "profile": "generic",
+  "sensors": {},
+  "proof": {}
+}

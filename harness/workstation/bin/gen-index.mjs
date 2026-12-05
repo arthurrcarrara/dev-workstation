@@ -1,0 +1,70 @@
+#!/usr/bin/env node
+// Generate .workstation/INDEX.md from .workstation/policy.json, so the readable index can never
+// drift from what the hooks enforce.
+//   node .workstation/bin/gen-index.mjs           write
+//   node .workstation/bin/gen-index.mjs --check   exit 1 if stale
+import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { rootOrExit, ws, loadPolicy } from "../hooks/lib.mjs";
+
+const root = rootOrExit();
+const policy = loadPolicy(root);
+const fmt = (a) => (a && a.length ? a.map((r) => `\`${r}\``).join(", ") : "—");
+const lg = policy.loopGuard;
+const g = policy.git;
+
+const out = [
+  "# Workstation index and write boundaries",
+  "",
+  "> GENERATED from `.workstation/policy.json` by `node .workstation/bin/gen-index.mjs`. Do not edit by hand.",
+  "> The hooks in `.workstation/hooks/` enforce exactly this. First matching row wins.",
+  "",
+  "Paths starting with `.workstation/` are workstation data (a local git repo, never committed to the project).",
+  "Every other path is project code, judged inside the checkout of the card's branch.",
+  "",
+  "| Path | Kind | Create | Edit | Purpose |",
+  "|---|---|---|---|---|",
+  ...policy.rules.map((r) => `| \`${r.path}\` | ${r.kind}${r.claimsRequired ? " (claims)" : ""} | ${fmt(r.create)} | ${fmt(r.edit)} | ${r.description} |`),
+  "",
+  "## Roles",
+  "",
+  "- `session`: default when no role is set.",
+  "- `card:<ID>`: the active card (one per project). Code writes limited to its claims, on its branch.",
+  "- `legacy-inspector`: extracts business rules from code.",
+  "- `recipe-extractor`: drafts UX recipes for a flow.",
+  "- `doc-sync`: applies proposed changes to shared knowledge.",
+  "",
+  "Agents may only enter a card from `session` and return to `session`; the other roles are set by the human: `! node .workstation/bin/set-role.mjs <role>`.",
+  "",
+  ...(g?.enabled
+    ? [
+        "## Git scope",
+        "",
+        "- Cards pick up a feature branch **you create** (from your stable version): `node .workstation/bin/start-card.mjs --branch <branch> --type <type>`.",
+        `- Code is written only in the checkout of that branch (where it's checked out, or a new worktree at \`${g.worktreeDir}\`).`,
+        `- Protected (never written, committed, merged into or pushed by agents): ${fmt(g.protectedBranches)}.`,
+        `- Work branches: ${fmt(g.workBranches)}. Any other branch, or a detached HEAD, is read-only for agents.`,
+        "- The knowledge repo (`.workstation/`) has a branch with the same name per card; its `main` is stable knowledge, merged by you with `merge-knowledge.mjs` after the code is merged.",
+        g.allowPush
+          ? "- Agents may push work branches (never protected ones, never force)."
+          : "- Agents work and commit locally only. Pushing, remote changes and GitHub writes are yours.",
+        "- Force pushes, --no-verify, git config changes and history rewrites are human-only.",
+        "",
+      ]
+    : []),
+  "## Loop guard",
+  "",
+  `Blocks after the same command runs ${lg.sameCommandMax} times, the same file is edited ${lg.sameFileEditMax} times, or ${lg.toolCallsMax} tool calls in one session. Reset (human): \`node .workstation/bin/reset-guard.mjs\`.`,
+  "",
+].join("\n");
+
+const target = ws(root).index;
+if (process.argv.includes("--check")) {
+  if (!existsSync(target) || readFileSync(target, "utf8") !== out) {
+    console.error(".workstation/INDEX.md is stale. Run: node .workstation/bin/gen-index.mjs");
+    process.exit(1);
+  }
+  console.log(".workstation/INDEX.md is up to date.");
+} else {
+  writeFileSync(target, out);
+  console.log("Wrote .workstation/INDEX.md");
+}

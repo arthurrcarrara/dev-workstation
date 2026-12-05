@@ -1,0 +1,284 @@
+{
+  "$comment": "Write boundaries for this project. Paths are relative to the project root. Workstation data lives in .workstation/ (a nested, local git repo, excluded from the project's git). Code is written only in a worktree or checkout that is on the card's branch; code paths are relative to that checkout. Rules are checked top to bottom; first match wins. Roles: 'session' (default), 'card:<ID>', 'legacy-inspector', 'recipe-extractor', 'doc-sync'. '*' = any role. '{id}' captures a card id. Regenerate .workstation/INDEX.md after editing: node .workstation/bin/gen-index.mjs",
+  "rules": [
+    {
+      "path": ".git/**",
+      "kind": "harness",
+      "description": "Project git internals (hooks, config, refs). Never written by agents.",
+      "create": [],
+      "edit": []
+    },
+    {
+      "path": ".workstation/.git/**",
+      "kind": "harness",
+      "description": "Knowledge repo internals. Never written by agents.",
+      "create": [],
+      "edit": []
+    },
+    {
+      "path": ".workstation/bin/**",
+      "kind": "harness",
+      "description": "Workstation scripts. Agents cannot weaken their own harness.",
+      "create": [],
+      "edit": []
+    },
+    {
+      "path": ".workstation/hooks/**",
+      "kind": "harness",
+      "description": "Hook scripts. Agents cannot weaken their own harness.",
+      "create": [],
+      "edit": []
+    },
+    {
+      "path": ".workstation/profiles/**",
+      "kind": "harness",
+      "description": "Stack profiles (phases, sensors, proof levels, rules). Humans only.",
+      "create": [],
+      "edit": []
+    },
+    {
+      "path": ".workstation/templates/**",
+      "kind": "harness",
+      "description": "Templates. Humans only.",
+      "create": [],
+      "edit": []
+    },
+    {
+      "path": ".workstation/policy.json",
+      "kind": "harness",
+      "description": "This policy. Humans only.",
+      "create": [],
+      "edit": []
+    },
+    {
+      "path": ".workstation/config.json",
+      "kind": "harness",
+      "description": "Project config (profile, sensor and proof commands). Humans only.",
+      "create": [],
+      "edit": []
+    },
+    {
+      "path": ".workstation/state/**",
+      "kind": "harness",
+      "description": "Active role and loop-guard state. Changed only by scripts.",
+      "create": [],
+      "edit": []
+    },
+    {
+      "path": ".workstation/.gitignore",
+      "kind": "harness",
+      "description": "Knowledge repo ignore rules. Humans only.",
+      "create": [],
+      "edit": []
+    },
+    {
+      "path": ".claude/settings.json",
+      "kind": "harness",
+      "description": "Claude settings. Agents cannot change their own hooks.",
+      "create": [],
+      "edit": []
+    },
+    {
+      "path": ".claude/settings.local.json",
+      "kind": "harness",
+      "description": "Local Claude settings with the workstation hooks. Humans only.",
+      "create": [],
+      "edit": []
+    },
+    {
+      "path": ".claude/skills/**",
+      "kind": "harness",
+      "description": "Skills. Agents cannot rewrite their own pipeline.",
+      "create": [],
+      "edit": []
+    },
+    {
+      "path": ".claude/agents/**",
+      "kind": "harness",
+      "description": "Subagents and their model routing. Humans only.",
+      "create": [],
+      "edit": []
+    },
+    {
+      "path": ".claude/hooks/**",
+      "kind": "harness",
+      "description": "Hook scripts. Humans only.",
+      "create": [],
+      "edit": []
+    },
+    {
+      "path": ".worktrees/*",
+      "kind": "harness",
+      "description": "Worktree roots, created by start-card. Files inside a worktree are judged as code of that worktree.",
+      "create": [],
+      "edit": []
+    },
+    {
+      "path": ".workstation/INDEX.md",
+      "kind": "generated",
+      "description": "Generated from this policy. Never hand-edited.",
+      "create": [],
+      "edit": []
+    },
+    {
+      "path": ".workstation/knowledge/generated/**",
+      "kind": "generated",
+      "description": "Graph and inventories, rebuilt by scripts.",
+      "create": [],
+      "edit": []
+    },
+    {
+      "path": ".workstation/knowledge/brief.md",
+      "kind": "sync-only",
+      "description": "What Claude reads first about this project. Changed only by doc-sync.",
+      "create": [
+        "doc-sync"
+      ],
+      "edit": [
+        "doc-sync"
+      ]
+    },
+    {
+      "path": ".workstation/knowledge/architecture/**",
+      "kind": "sync-only",
+      "description": "Living architecture overview. Changed only by doc-sync.",
+      "create": [
+        "doc-sync"
+      ],
+      "edit": [
+        "doc-sync"
+      ]
+    },
+    {
+      "path": ".workstation/knowledge/legacy/**",
+      "kind": "owned",
+      "description": "Business rules extracted from code, each with file:line @commit and inferred/confirmed/locked status. Written by legacy-inspector or a card (usually discover).",
+      "create": [
+        "legacy-inspector",
+        "card:*"
+      ],
+      "edit": [
+        "legacy-inspector",
+        "card:*"
+      ]
+    },
+    {
+      "path": ".workstation/knowledge/decisions/open/**",
+      "kind": "open",
+      "description": "Unresolved decisions (DEC-xxx). Anyone; a card can't close while a linked DEC is open.",
+      "create": [
+        "*"
+      ],
+      "edit": [
+        "*"
+      ]
+    },
+    {
+      "path": ".workstation/knowledge/decisions/adr/**",
+      "kind": "append-only",
+      "description": "Accepted decisions (ADR-xxx). New file per decision; never edited, only superseded.",
+      "create": [
+        "card:*",
+        "doc-sync"
+      ],
+      "edit": []
+    },
+    {
+      "path": ".workstation/knowledge/debt/**",
+      "kind": "append-only",
+      "description": "Tech debt (DEBT-xxx), one file each. Cards create; only doc-sync updates status.",
+      "create": [
+        "card:*",
+        "doc-sync"
+      ],
+      "edit": [
+        "doc-sync"
+      ]
+    },
+    {
+      "path": ".workstation/flows/*/FLOW.md",
+      "kind": "generated",
+      "description": "Flow index, generated from the recipes. Never hand-edited.",
+      "create": [],
+      "edit": []
+    },
+    {
+      "path": ".workstation/flows/**",
+      "kind": "recipes",
+      "description": "UX recipes. Drafted by recipe-extractor, a session or a card; status moves to confirmed/locked only through the recipe scripts.",
+      "create": [
+        "recipe-extractor",
+        "session",
+        "card:*"
+      ],
+      "edit": [
+        "recipe-extractor",
+        "session",
+        "card:*"
+      ]
+    },
+    {
+      "path": ".workstation/cards/*/log.jsonl",
+      "kind": "log",
+      "description": "Card event log (pilot metrics). Only via card-log.mjs and the hooks.",
+      "create": [],
+      "edit": []
+    },
+    {
+      "path": ".workstation/cards/{id}/**",
+      "kind": "card-owned",
+      "description": "Per-card spec, plan, tasks, claims and proposed doc changes. Only that card's agent edits it.",
+      "create": [
+        "card:{id}",
+        "session"
+      ],
+      "edit": [
+        "card:{id}"
+      ]
+    },
+    {
+      "path": ".workstation/**",
+      "kind": "harness",
+      "description": "Anything else in the workstation. Humans only.",
+      "create": [],
+      "edit": []
+    },
+    {
+      "path": "**",
+      "kind": "code",
+      "description": "Project code and tests, in the checkout of the card's branch. A card agent may only touch files in its claims.",
+      "create": [
+        "*"
+      ],
+      "edit": [
+        "*"
+      ],
+      "claimsRequired": true
+    }
+  ],
+  "git": {
+    "$comment": "Agents write code only in a checkout (worktree or main) that is on a work branch; a card writes only on the branch it was started on (the feature branch you hand over). Protected branches, other branches and a detached HEAD are read-only. With allowPush=false, agents work and commit locally only. The knowledge repo (.workstation/) follows the same rules: its branches mirror the feature branches; its main is stable knowledge.",
+    "enabled": true,
+    "protectedBranches": [
+      "main",
+      "master",
+      "develop",
+      "release/*",
+      "hotfix/*"
+    ],
+    "workBranches": [
+      "feature/*",
+      "fix/*",
+      "chore/*",
+      "card/*"
+    ],
+    "worktreeDir": ".worktrees/{branch}",
+    "allowPush": false
+  },
+  "loopGuard": {
+    "sameCommandMax": 5,
+    "sameFileEditMax": 8,
+    "toolCallsMax": 400,
+    "message": "Loop guard: you are repeating yourself. Stop retrying. Write what you tried and what failed to .workstation/knowledge/decisions/open/DEC-<next>.md, then ask the human how to proceed."
+  }
+}
