@@ -54,7 +54,7 @@ To remove it: delete `.workstation/`, `.worktrees/` (after `git worktree prune`)
 3. **The pipeline runs** (below). Code is written only in your branch's checkout, within the card's claims.
 4. **Everything is committed locally.** Code goes on your branch. Knowledge saves itself on the knowledge repo's same-named branch after every stage (see "Saving knowledge"). `pr.md` holds a PR description.
 5. **You review and push.** Agents never push, never open PRs, never write to GitHub.
-6. **After the code is merged,** `! node .workstation/bin/merge-knowledge.mjs feature/invoice-export` moves the card's knowledge into stable knowledge (the knowledge repo's `main`). If the code was abandoned, `--discard` drops it. A `discover` card has no code, so its knowledge merges automatically when it's done. The console's Now tab shows whatever is left.
+6. **After the code is merged,** the card's knowledge moves into stable knowledge (the knowledge repo's `main`) by itself: at the start of every session and before the next card starts, `sync-knowledge.mjs` asks GitHub (read-only, `gh pr list`) whether the PR merged, or, without `gh`, whether the pushed branch is in the remote's default branch as of your last fetch. A PR closed without merging is reported, never discarded for you: if the code was abandoned, `! node .workstation/bin/merge-knowledge.mjs feature/invoice-export --discard` drops it (and the same script without `--discard` merges by hand). A `discover` card has no code, so its knowledge merges as soon as it's done. Set `knowledge.mergeWhenShipped: false` in policy.json to merge everything by hand. The console's Now tab shows whatever is left.
 
 So stable knowledge only ever describes code that actually shipped. One card is active per project at a time.
 
@@ -66,6 +66,7 @@ Set in `policy.json` → `knowledge`:
 |---|---|---|
 | `autoCommit` | `true` | After every stage, plan approval, done or abort, the card's knowledge is committed on its own knowledge branch. Nothing sits unsaved. |
 | `autoMerge` | `"discover"` | When a card is done: `"discover"` merges discover cards into stable right away, since they change no code. `"always"` merges every card without waiting for its code to be merged. `false` leaves all merging to you. |
+| `mergeWhenShipped` | `true` | Every other card's knowledge merges into stable by itself once its code is merged (PR merged on GitHub, or pushed branch in the remote's default branch). Checked at session start and before a new card starts. A closed, unmerged PR is reported and left for you. |
 
 If an automatic merge hits a conflict, it's aborted and the branch is left as it was; the console then asks you to merge by hand.
 
@@ -189,7 +190,7 @@ Rules go `draft` → `confirmed` → `locked`. A rule is locked once a recipe th
 - **Protected branches** (`main`, `master`, `develop`, `release/*`, `hotfix/*`), other branches, a detached HEAD and other repositories are read-only.
 - **Everything stays local** (`allowPush: false`): no `git push`, no remote changes, no `gh pr create/merge/comment`, no `gh api` writes. Reading (`git fetch`, `gh pr view`) is fine.
 - **Always human-only:** `--no-verify`, `git -c core.hooksPath=…`, git config changes, `clean`, `filter-branch`, `update-ref`, `reflog`, `gc`, deleting or renaming protected branches, and `worktree remove --force`.
-- **The knowledge repo follows the same rules.** A card commits knowledge only on its same-named branch; its `main` changes only through `merge-knowledge.mjs`.
+- **The knowledge repo follows the same rules.** A card commits knowledge only on its same-named branch; its `main` changes only through a merge: `sync-knowledge.mjs` once the code has shipped, or `merge-knowledge.mjs` by you.
 
 ## Shell commands
 
@@ -236,6 +237,7 @@ When it trips, the agent records what it tried in a DEC and asks you. After you'
 | `gen-console.mjs` · `serve.mjs [--port] [--open]` | the console page · the live, interactive console (yours to run) |
 | `card-log.mjs` · `card-report.mjs` | metrics |
 | `set-role.mjs` · `reset-guard.mjs` · `merge-knowledge.mjs <branch> [--discard]` | controls (the last two are yours) |
+| `sync-knowledge.mjs [--quiet]` | merges finished cards' knowledge once their code has shipped (also runs at session start and in `start-card.mjs`) |
 | `gen-index.mjs [--check]` · `new-card.mjs` | internals |
 
 ## Known gaps

@@ -99,6 +99,8 @@ Log `stage name=review`. Delegate to **card-reviewer**. Log `review mustFix=<N> 
 - Should-fix items: fix them if cheap and inside claims, otherwise record them as DEBT.
 - Give the reviewer the card's `recipes` and `keeps`: each delivered recipe must be locked by a test that asserts every Then, and no `keeps` recipe may have changed.
 
+**Then close without asking.** When the final review has no must-fix, sensors and recipes pass, and no linked decision is open, go straight to step 7 in the same turn. Don't ask the human to say "close": the review was the gate. Stop and ask before closing only if something needs their judgement: a should-fix you're turning into debt they haven't seen, a claim you'd have to widen, an open DEC, or a loop-guard trip.
+
 ## 7. Close
 
 Log `stage name=close`.
@@ -108,12 +110,13 @@ Log `stage name=close`.
 - Commit the code locally on the card's branch: `git -C <checkout> add -A && git -C <checkout> commit -m "<ID>: <title>"`. Never `--no-verify`, never on another branch. (Discover cards have no code to commit.)
 - Knowledge saves itself: every `card-log.mjs` stage, plan-approved, done or aborted event commits the knowledge repo on the card's branch (policy `knowledge.autoCommit`). If that setting is off, commit it yourself: `git -C .workstation add -A && git -C .workstation commit -m "<ID>: knowledge"`.
 - Except for discover cards, write `.workstation/cards/<ID>/pr.md`: the PR description the human can paste when they push (summary, recipes proven, keeps protected, decisions, debt). The knowledge stays private; the PR still explains itself.
-- Log `done`, then `node .workstation/bin/set-role.mjs session`.
+- Log `done`, then `node .workstation/bin/set-role.mjs session`. Don't wait for the human between these; closing is one step.
 - Report to the human in a few lines: what changed, debt and decisions created, the card's row from `node .workstation/bin/card-report.mjs`, and that the branch is committed locally and ready for them to push.
 
-**Everything stays local.** Don't push, open PRs or write to GitHub: that's the human's, and the hooks block it. End by telling the human:
-- the branch and checkout are committed and ready to review and push, with `pr.md` as the description
-- what happens to the card's knowledge: with the default `knowledge.autoMerge: "discover"`, a discover card's knowledge merged into stable automatically when you logged `done` (card-log prints the result). Other cards wait: after the code is merged, the human runs `! node .workstation/bin/merge-knowledge.mjs <branch>` (or `--discard` if the code was abandoned).
+**Everything stays local.** Don't push, open PRs or write to GitHub: that's the human's, and the hooks block it. End by telling the human, in a few lines:
+- the one thing left for them: push the branch and open the PR with `pr.md` as the description
+- the card's knowledge needs nothing from them: a discover card's merged when you logged `done`; any other card's merges into stable by itself once its PR is merged (`sync-knowledge.mjs` runs at session start and before the next card starts). Only if they abandon the code: `! node .workstation/bin/merge-knowledge.mjs <branch> --discard`.
+- that they can start the next card right away; it starts from stable knowledge as soon as the earlier PR is merged.
 - Regenerate the console: its "Now" tab shows them exactly these steps.
 
 ## If something goes wrong

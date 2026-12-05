@@ -389,6 +389,71 @@ writeFileSync(W("knowledge", "decisions", "open", "DEC-009-loop-guard-edits.md")
 check("open DEC-009-<slug>.md blocks done", /DEC-009 is still open/.test(bin("check-card", ["CARD-1", "--done"]).stdout));
 writeFileSync(specPath, spec1);
 
+// ---------- knowledge merges by itself once the code ships ----------
+{
+  const fakebin = join(tmp, "fakebin");
+  const ghState = join(tmp, "gh.json");
+  mkdirSync(fakebin);
+  writeFileSync(join(fakebin, "gh"), `#!/bin/sh\n[ -f "${ghState}" ] || exit 1\ncat "${ghState}"\n`, { mode: 0o755 });
+  process.env.PATH = `${fakebin}:${process.env.PATH}`;
+  const setGh = (states) => (states ? writeFileSync(ghState, JSON.stringify(states.map((state) => ({ state })))) : rmSync(ghState, { force: true }));
+  rmSync(W("knowledge", "decisions", "open", "DEC-009-loop-guard-edits.md"), { force: true });
+  git(["add", "-A"], W());
+  git(["commit", "-qm", "earlier tests"], W());
+  const onMain = () => git(["symbolic-ref", "--short", "HEAD"], W()).stdout.trim() === "main";
+  const finishCard = (branch) => {
+    git(["branch", branch, "v1.4.0"]);
+    const s = bin("start-card", ["--branch", branch, "--type", "maintain", "--title", branch]);
+    const id = (s.stdout.match(/Card (\S+) started/) || [])[1];
+    const wt = join(P, ".worktrees", branch.replaceAll("/", "-"));
+    writeFileSync(join(wt, "fix.txt"), branch);
+    git(["add", "-A"], wt);
+    git(["commit", "-qm", "fix"], wt);
+    writeFileSync(W("knowledge", "rules", `${id}.md`), `# ${id}\n`);
+    bin("card-log", [id, "done"]);
+    bin("set-role", ["session"]);
+    return { id, s };
+  };
+  expect("agents may run sync-knowledge (it only merges shipped code)", 0, bash("node .workstation/bin/sync-knowledge.mjs"));
+  check("the installer adds the SessionStart hook", /session-start\.mjs/.test(JSON.stringify(JSON.parse(readFileSync(join(P, ".claude", "settings.local.json"), "utf8")).hooks.SessionStart)));
+
+  const a = finishCard("feature/ship-a");
+  check("a done maintain card waits for its code (not merged on done)", a.id && git(["branch", "--show-current"], W()).stdout.trim() === "feature/ship-a" && !git(["ls-tree", "-r", "--name-only", "main"], W()).stdout.includes(`rules/${a.id}.md`), a.s.stdout + a.s.stderr);
+  r = bin("sync-knowledge");
+  check("no PR yet: knowledge waits", /waiting for feature\/ship-a/.test(r.stdout) && git(["rev-list", "--count", "main..feature/ship-a"], W()).stdout.trim() !== "0", r.stdout + r.stderr);
+  setGh(["OPEN"]);
+  check("PR open: knowledge waits", /PR open/.test(bin("sync-knowledge").stdout));
+  setGh(["CLOSED"]);
+  r = bin("sync-knowledge");
+  check("PR closed without merging: reported, never discarded for you", /closed without merging/.test(r.stdout) && git(["rev-parse", "--verify", "--quiet", "refs/heads/feature/ship-a"], W()).status === 0, r.stdout);
+  bin("gen-console");
+  check("console says the knowledge merges by itself", /merges into stable by itself once the PR is merged/.test(JSON.stringify(conData(readFileSync(W("state", "console.html"), "utf8")).steps)));
+  setGh(["CLOSED", "MERGED"]);
+  const ss = spawnSync("node", [W("hooks", "session-start.mjs")], { input: JSON.stringify({ hook_event_name: "SessionStart", cwd: P }), env: { ...process.env, CLAUDE_PROJECT_DIR: P }, encoding: "utf8" });
+  check("PR merged: the session-start hook merges the knowledge and tells the session", ss.status === 0 && /merged into stable/.test(JSON.parse(ss.stdout || "{}").hookSpecificOutput?.additionalContext || "") && onMain() && existsSync(W("knowledge", "rules", `${a.id}.md`)), ss.stdout + ss.stderr);
+  check("nothing left to sync after that", !/ship-a/.test(bin("sync-knowledge").stdout));
+
+  // No gh: git decides, from a pushed branch contained in the remote's default branch.
+  setGh(null);
+  const origin = join(tmp, "origin.git");
+  git(["init", "-q", "--bare", "-b", "main", origin], tmp);
+  git(["remote", "add", "origin", origin]);
+  git(["push", "-q", "origin", "main"]);
+  git(["remote", "set-head", "origin", "main"]);
+  const b = finishCard("feature/ship-b");
+  check("not pushed and no gh: knowledge waits", /not pushed, or gh unavailable/.test(bin("sync-knowledge").stdout));
+  git(["push", "-q", "origin", "feature/ship-b"]);
+  check("pushed but not merged: knowledge waits", /waiting for feature\/ship-b/.test(bin("sync-knowledge").stdout));
+  git(["push", "-q", "origin", "feature/ship-b:main"]);
+  git(["fetch", "-q", "origin"]);
+  git(["branch", "feature/next", "v1.4.0"]);
+  r = bin("start-card", ["--branch", "feature/next", "--type", "maintain", "--title", "next"]);
+  check("starting the next card first brings in what shipped, so it starts from current stable", r.status === 0 && /merged into stable/.test(r.stdout) && existsSync(W("knowledge", "rules", `${b.id}.md`)) && git(["branch", "--show-current"], W()).stdout.trim() === "feature/next", r.stdout + r.stderr);
+  check("sync is skipped while a card is active", /a card is active/.test(bin("sync-knowledge").stdout));
+  bin("card-log", [(r.stdout.match(/Card (\S+) started/) || [])[1], "aborted", "reason=test"]);
+  bin("set-role", ["session"]);
+}
+
 check("project still has nothing visible to git", git(["status", "--porcelain"]).stdout.trim() === "", git(["status", "--porcelain"]).stdout);
 if (process.env.WS_KEEP) console.log("kept " + P); else rmSync(tmp, { recursive: true, force: true });
 console.log(failed ? `\n${failed} failed` : "\nAll passed");

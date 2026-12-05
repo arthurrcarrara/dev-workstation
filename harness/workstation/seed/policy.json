@@ -281,9 +281,10 @@
     "allowPush": false
   },
   "knowledge": {
-    "$comment": "How card knowledge is saved. autoCommit: commit the card's knowledge on its own branch after every stage, plan approval, done or abort. autoMerge on done: 'discover' merges discover cards into stable knowledge right away (they change no code); 'always' merges every card without waiting for its code to be merged; false leaves all merging to you (merge-knowledge.mjs).",
+    "$comment": "How card knowledge is saved. autoCommit: commit the card's knowledge on its own branch after every stage, plan approval, done or abort. autoMerge on done: 'discover' merges discover cards into stable knowledge right away (they change no code); 'always' merges every card without waiting for its code to be merged; false leaves all merging to you (merge-knowledge.mjs). mergeWhenShipped: merge a finished card's knowledge by itself once its code is merged (GitHub says the PR merged, or the pushed branch is in the remote's default branch); checked at session start and before a new card starts (sync-knowledge.mjs). A PR closed without merging is reported, never discarded for you.",
     "autoCommit": true,
-    "autoMerge": "discover"
+    "autoMerge": "discover",
+    "mergeWhenShipped": true
   },
   "outside": {
     "$comment": "Writes outside the project. Everything is blocked except: Claude Code's memory folder for this project (claudeMemory), so Claude can remember preferences and decisions across sessions; and any absolute globs in 'allow' (~ is expanded).",
