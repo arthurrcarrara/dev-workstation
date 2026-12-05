@@ -138,6 +138,8 @@ Now the page is live: it updates within a second when the session writes a spec,
 | Close | orchestrator: brief/architecture updates, ADRs, pr.md, local commits | `check-card --done` |
 
 Run the session on your strongest model: it plans and verifies; the subagents are pinned to theirs.
+`/prove-recipe` hands proof tests to **recipe-prover** (haiku), which writes one test per recipe
+(Given → setup, When → one trigger, each Then → one assertion); card-builder stays on sonnet for code.
 
 ## Recipes: observable behavior
 
@@ -170,7 +172,9 @@ A card is done only when all its recipes and keeps are locked.
 - `spec: <card or doc>`
 - `stakeholder: <who>, <date>`
 
-Rules go `draft` → `confirmed` → `locked`. A rule is locked once a recipe that cites it in `rules:` is proven. Cards and the `rule-extractor` role write them.
+Rules go `draft` → `confirmed` → `locked`. A rule is meant to lock once a recipe that cites it in
+`rules:` is proven, but nothing does that yet: `prove.mjs` locks the recipe only (see Known gaps).
+Cards and the `rule-extractor` role write them.
 
 ## Boundaries
 
@@ -248,6 +252,8 @@ When it trips, the agent records what it tried in a DEC and asks you. After you'
 - **Never add a Stop hook that always blocks.** It forces Claude to keep going: the exact loop the guard prevents. (`inbox.mjs` blocks a stop only to deliver new console messages, each once.)
 - **An idle session can't be woken by the console.** Console messages arrive when Claude finishes a step or with your next message.
 - **Diagrams:** only mermaid `sequenceDiagram` and `flowchart`/`graph` are drawn; other kinds show their source.
+- **Rules don't lock themselves.** A rule cited by a locked recipe keeps its `draft` or `confirmed`
+  status until someone changes it by hand.
 
 ## Developing the workstation
 
@@ -255,5 +261,5 @@ When it trips, the agent records what it tried in a DEC and asks you. After you'
 install.mjs                     installer
 harness/workstation/            → <project>/.workstation/  (bin, hooks, profiles, templates, seed)
 harness/claude/                 → <project>/.claude/       (skills, agents, settings.hooks.json)
-tests/test-workstation.mjs      end-to-end: installs into a real temp project and exercises everything (128 checks)
+tests/test-workstation.mjs      end-to-end: installs into a real temp project and exercises everything
 ```
