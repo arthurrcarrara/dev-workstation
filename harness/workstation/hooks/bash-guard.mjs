@@ -8,7 +8,7 @@ import { existsSync } from "node:fs";
 import { join, isAbsolute, resolve } from "node:path";
 import {
   readStdin, projectRoot, currentRole, loadPolicy, checkGit, judgeWrite, gitContext,
-  branchMatches, cardBranch, RECIPE_REL, deny, ws,
+  branchMatches, cardBranch, RECIPE_REL, deny, ws, maskShell, shellSegments, shellRedirects, shellWords,
 } from "./lib.mjs";
 
 const input = readStdin();
@@ -22,27 +22,30 @@ const role = currentRole(root);
 const policy = loadPolicy(root);
 const g = policy.git;
 
+// Quoted strings and heredoc bodies are masked: their contents are never read as shell syntax.
+const masked = maskShell(command);
+const segments = shellSegments(command);
+
 // ---------- 1. Human-only controls ----------
-// Agents may enter a card from 'session' and return to 'session'. Other roles, switching cards,
-// resetting the loop guard and merging knowledge into its main are the human's.
-for (const m of command.matchAll(/set-role\.mjs\s+([\w:-]+)(?:\s+([\w-]+))?/g)) {
+// Agents may enter a card from 'session' and return to 'session' from any role. Taking another
+// role, switching cards, resetting the loop guard and merging knowledge are the human's.
+for (const m of masked.matchAll(/set-role\.mjs\s+([\w:-]+)(?:\s+([\w-]+))?/g)) {
   const [, kind, id] = m;
   const entering = kind === "card" && role === "session";
-  const leaving = kind === "session" && role.startsWith("card:");
+  const leaving = kind === "session" && role !== "session";
   if (!entering && !leaving) {
     deny(`Role guard: an agent cannot switch from '${role}' to '${kind}${id ? " " + id : ""}'. Agents may only enter a card from 'session' or return to 'session'. Ask the human to run: ! node .workstation/bin/set-role.mjs ${kind}${id ? " " + id : ""}`);
   }
 }
-if (/reset-guard\.mjs/.test(command)) deny("Loop guard: only a human may reset the loop guard, after looking at why it tripped.");
-if (/merge-knowledge\.mjs/.test(command)) deny("Knowledge: merging a card's knowledge into stable knowledge is the human's, after the code is merged.");
+if (/reset-guard\.mjs/.test(masked)) deny("Loop guard: only a human may reset the loop guard, after looking at why it tripped.");
+if (/merge-knowledge\.mjs/.test(masked)) deny("Knowledge: merging a card's knowledge into stable knowledge is the human's, after the code is merged.");
+// The console server and its inbox/reviews speak for the human: agents can't start it, call it or
+// forge its records. (Checked on the raw command, so quoting or node -e doesn't hide it.)
+if (/serve\.mjs/.test(command)) deny("Console: the console server is the human's. Ask them to run it in their own terminal: node .workstation/bin/serve.mjs");
+if (/\b(addReview|addToInbox|writeInbox|takeInbox)\b|inbox\.jsonl|\.workstation\/reviews\//.test(command)) deny("Console: reviews and the console inbox are the human's record. Agents read them in the console's messages; they don't write them.");
+if (/(127\.0\.0\.1|localhost|\[::1\]|0\.0\.0\.0)(:\d+)?\/(api|events)\b/.test(command)) deny("Console: agents don't call the console server's API; its actions are the human's.");
+if (/\/proc\/[^\s/]+\/(environ|cmdline)/.test(command)) deny("Console: reading other processes' environment is blocked (it would expose the console server's secret).");
 
-const tokenize = (s) => (s.match(/"[^"]*"|'[^']*'|[^\s]+/g) || []).map((t) => t.replace(/^(["'])(.*)\1$/, "$2"));
-const segments = command.split(/&&|\|\||;|\||\n/).map((s) => s.trim()).filter(Boolean);
-const words = (seg) => {
-  let t = tokenize(seg);
-  while (t.length && (/^\w+=/.test(t[0]) || t[0] === "sudo" || t[0] === "command")) t.shift();
-  return t;
-};
 
 // ---------- 2. Git ----------
 const isProtected = (b) => branchMatches(g?.protectedBranches, b);
@@ -50,7 +53,7 @@ const HUMAN_ONLY = ["clean", "filter-branch", "filter-repo", "update-ref", "repl
 const CHANGES_CHECKOUT = ["commit", "merge", "rebase", "cherry-pick", "revert", "am", "pull", "reset", "apply", "restore", "rm", "mv"];
 
 for (const seg of segments) {
-  const t = words(seg);
+  const t = shellWords(seg);
   if (t[0] !== "git" || !g?.enabled) continue;
   let i = 1;
   let dir = cwd;
@@ -110,7 +113,7 @@ const GH_READ = {
   status: null,
 };
 for (const seg of segments) {
-  const t = words(seg);
+  const t = shellWords(seg);
   if (t[0] !== "gh" || g?.allowPush) continue;
   const [, group, action] = t;
   if (group === "api") {
@@ -125,10 +128,9 @@ for (const seg of segments) {
 }
 
 // ---------- 4. Shell writes ----------
-const targets = []; // [path, isDelete]
-for (const m of command.matchAll(/(?:^|[^<>&\d-])(?:\d?>>?|&>>?)\s*([^\s;&|<>]+)/g)) if (!m[1].startsWith("&")) targets.push([m[1], false]);
+const targets = shellRedirects(command).filter((t) => !t.startsWith("&")).map((t) => [t, false]); // [path, isDelete]
 for (const seg of segments) {
-  const t = words(seg.replace(/(?:\d?>>?|&>>?)\s*[^\s;&|<>]+/g, " ").trim());
+  const t = shellWords(seg);
   if (!t.length) continue;
   const cmd = t[0].split("/").pop();
   const args = t.slice(1).filter((a) => !a.startsWith("-"));

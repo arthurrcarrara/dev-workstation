@@ -26,6 +26,10 @@ The hooks enforce the boundaries. **A hook denial is an answer, not an obstacle*
 
 Log every stage with `node .workstation/bin/card-log.mjs <ID> stage name=<stage>`. These logs are the pilot's metrics, so log honestly.
 
+**Keep the console current.** After every stage change, and whenever you stop to ask the human something (questions, plan approval, a decision, a loop-guard stop, done), run `node .workstation/bin/gen-console.mjs`. Then point them to `.workstation/state/console.html`: its "Now" tab shows what you need from them, with messages they can copy back to you.
+
+**The console can speak for the human.** A message that starts "From the human, via the workstation console" comes from them through `serve.mjs` (delivered by the inbox hook): treat each item exactly like something they typed, in order. If they approved the plan there, `plan-approved` is already in the card's log: don't log it again, build. Their verdicts on specs, plans, docs, ADRs, rules, recipes and diagrams are recorded in `.workstation/reviews/<kind>/<id>.jsonl` (approve / changes / comment): read them with the Read tool when you need to know what was approved; never write them. "Please change X: ..." is a change request on something you wrote: change it, then regenerate the console. When you document a flow, a sequence between components or a state model, write it as a mermaid `sequenceDiagram` or `flowchart` block so the human can review it as a picture.
+
 ## 0. Preconditions
 
 - **Git scope:** the card is bound to the feature branch in its spec (`branch:`), and code is written only in that branch's checkout (`git worktree list` shows where). Protected branches, other branches, other repos and the main checkout (unless it's on that branch) are off limits; the hooks enforce it. If `.workstation/cards/<ID>/` doesn't exist, go to "No card yet".
@@ -44,8 +48,8 @@ If it fails, the spec isn't clear enough. **Grill**: if the `grill-me` skill is 
 - anything the human can't decide now: create `.workstation/knowledge/decisions/open/DEC-<next>.md` from the template, add its id to the spec's `decisions:` list, and log `decision-opened`
 
 **Recipes** (`recipes:` and `keeps:` in the spec front matter, see `.workstation/templates/recipe.md`):
-- **new:** the recipes *are* the spec. Draft one per user-visible state change in `.workstation/flows/<flow>/` as you grill (Evidence = this card's spec). Confirm each with `node .workstation/bin/confirm-recipe.mjs <id> --by human` once the human has agreed to it.
-- **keeps** (any type, and always when adding to existing code, e.g. a new submodule in a legacy app): the existing screens and behaviors the card plugs into or could break. If they have no recipes yet, ask the human to run `/extract-recipes <flow> <paths>` for them first.
+- **new:** the recipes *are* the spec. Draft one per observable behavior change in `.workstation/flows/<flow>/` as you grill (Evidence = this card's spec), with the right `actor` and `surface` (UI, API, CLI, job, event or library). Confirm each with `node .workstation/bin/confirm-recipe.mjs <id> --by human` once the human has agreed to it.
+- **keeps** (any type, and always when changing or extending existing code): the existing behavior the card plugs into or could break, whether that's screens, endpoints, commands or jobs. If it has no recipes yet, ask the human to run `/extract-recipes <flow> <paths>` for it first.
 - **maintain:** the bug becomes a recipe (or a correction to an existing one) before the fix.
 - **modernize:** the recipes of the flow being modernized go in `keeps:`.
 
@@ -67,7 +71,7 @@ Log `stage name=plan`.
   - **modernize:** the first tasks write characterization tests that pass on the *current* code, before any change.
   - **keeps:** the first tasks are `/prove-recipe <id>` for every `keeps` recipe. They must pass on the current code, before any change (this is the `lock-behavior` phase, and it's required whenever `keeps:` is non-empty).
   - **new:** for each recipe, a task writes its proof test and runs `node .workstation/bin/prove.mjs <id> --expect-fail` (it must fail first); the implementation tasks come after; a final task per recipe runs `node .workstation/bin/prove.mjs <id>` to lock it.
-  - **discover:** no code. Tasks produce knowledge: business rules in `.workstation/knowledge/legacy/` (each with `file:line` and the commit it was read at), recipes via `/extract-recipes`, the brief's proposed changes in `doc-changes.md`, and open questions as DECs. Done checks are scripts like `node .workstation/bin/check-recipes.mjs <flow>`.
+  - **discover:** no code. Tasks produce knowledge: business rules in `.workstation/knowledge/rules/` (each with its source: `file:line @commit`, a spec, or a stakeholder), recipes via `/extract-recipes`, updates to the brief and architecture (directly, on the card's knowledge branch), and open questions as DECs. Done checks are scripts like `node .workstation/bin/check-recipes.mjs <flow>`.
 - **Claims** (`claims.md`): code paths relative to the card's checkout: the minimal set of globs from the exploration, plus where its proof tests go. Narrow beats broad. Discover cards have no claims.
 
 Run `node .workstation/bin/check-card.mjs <ID>` until it passes.
@@ -98,20 +102,19 @@ Log `stage name=review`. Delegate to **card-reviewer**. Log `review mustFix=<N> 
 ## 7. Close
 
 Log `stage name=close`.
-- Shared knowledge this card affects (`.workstation/knowledge/brief.md`, `.workstation/knowledge/architecture/`, existing DEBT/ADR status): write the proposed changes in `.workstation/cards/<ID>/doc-changes.md`. You cannot and should not edit them; doc-sync applies them later.
+- Shared knowledge this card affects: update `.workstation/knowledge/brief.md`, `.workstation/knowledge/architecture/` and the status of existing DEBT files **directly**, on the card's knowledge branch. The human reviews them when they merge the card's knowledge, so there's no separate doc-sync step. ADRs stay append-only: write a new one rather than editing an old one.
 - Decisions made during the card that someone will look for later: create an ADR (new file, `.workstation/knowledge/decisions/adr/`).
 - Run `node .workstation/bin/gen-flows.mjs`, then `node .workstation/bin/check-card.mjs <ID> --done`. It must pass: every recipe and keeps is locked, and no linked decision is open. That's intended.
-- Commit locally, twice:
-  - code, in the card's checkout: `git -C <checkout> add -A && git -C <checkout> commit -m "<ID>: <title>"`
-  - knowledge, on the knowledge repo's same-named branch: `git -C .workstation add -A && git -C .workstation commit -m "<ID>: knowledge"`
-  Never `--no-verify`, never on another branch.
+- Commit the code locally on the card's branch: `git -C <checkout> add -A && git -C <checkout> commit -m "<ID>: <title>"`. Never `--no-verify`, never on another branch. (Discover cards have no code to commit.)
+- Knowledge saves itself: every `card-log.mjs` stage, plan-approved, done or aborted event commits the knowledge repo on the card's branch (policy `knowledge.autoCommit`). If that setting is off, commit it yourself: `git -C .workstation add -A && git -C .workstation commit -m "<ID>: knowledge"`.
 - Except for discover cards, write `.workstation/cards/<ID>/pr.md`: the PR description the human can paste when they push (summary, recipes proven, keeps protected, decisions, debt). The knowledge stays private; the PR still explains itself.
 - Log `done`, then `node .workstation/bin/set-role.mjs session`.
 - Report to the human in a few lines: what changed, debt and decisions created, the card's row from `node .workstation/bin/card-report.mjs`, and that the branch is committed locally and ready for them to push.
 
 **Everything stays local.** Don't push, open PRs or write to GitHub: that's the human's, and the hooks block it. End by telling the human:
 - the branch and checkout are committed and ready to review and push, with `pr.md` as the description
-- after the code is merged, they run `node .workstation/bin/merge-knowledge.mjs <branch>` to move this card's knowledge into stable knowledge (or `--discard` if the code was abandoned)
+- what happens to the card's knowledge: with the default `knowledge.autoMerge: "discover"`, a discover card's knowledge merged into stable automatically when you logged `done` (card-log prints the result). Other cards wait: after the code is merged, the human runs `! node .workstation/bin/merge-knowledge.mjs <branch>` (or `--discard` if the code was abandoned).
+- Regenerate the console: its "Now" tab shows them exactly these steps.
 
 ## If something goes wrong
 

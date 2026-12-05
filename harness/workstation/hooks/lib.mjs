@@ -6,8 +6,8 @@
 //   <project>/.worktrees/<b>/    worktrees of the project on a card's branch
 // Code is written only in a checkout of the card's branch (a worktree, or the main checkout
 // when that branch is checked out there).
-import { readFileSync, existsSync, appendFileSync, readdirSync, statSync } from "node:fs";
-import { join, relative, isAbsolute, sep, dirname, resolve } from "node:path";
+import { readFileSync, existsSync, appendFileSync, readdirSync, statSync, writeFileSync, renameSync, mkdirSync } from "node:fs";
+import { join, relative, isAbsolute, sep, dirname, resolve, basename } from "node:path";
 import { spawnSync } from "node:child_process";
 
 // ---------- basics ----------
@@ -63,6 +63,8 @@ export const ws = (root) => {
     state: join(d, "state"),
     role: join(d, "state", "role"),
     index: join(d, "INDEX.md"),
+    inbox: join(d, "state", "inbox.jsonl"),
+    reviews: join(d, "reviews"),
   };
 };
 
@@ -81,6 +83,20 @@ export function loadProject(root) {
     sensors: { ...profile.sensors, ...(cfg.sensors || {}) },
     proof: Object.fromEntries(Object.entries({ ...(profile.proof || {}), ...(cfg.proof || {}) }).filter(([k]) => !k.startsWith("$"))),
   };
+}
+
+// Environment for sensors and proofs: the checkout's own tool folders go first on PATH, so
+// `pytest`, `ruff`, `eslint`... resolve to the project's virtualenv / node_modules without editing
+// config.json. Folders come from config "toolPaths" (default below), relative to the checkout.
+export const DEFAULT_TOOL_PATHS = [".venv/bin", "venv/bin", ".venv/Scripts", "node_modules/.bin"];
+export function toolEnv(root, checkout) {
+  const { cfg } = loadProject(root);
+  const dirs = (cfg.toolPaths || DEFAULT_TOOL_PATHS).map((d) => join(checkout, d)).filter((d) => existsSync(d));
+  const env = { ...process.env };
+  if (dirs.length) env.PATH = [...dirs, env.PATH || ""].join(process.platform === "win32" ? ";" : ":");
+  const venv = dirs.find((d) => /[\\/](\.?venv)[\\/](bin|Scripts)$/.test(d));
+  if (venv) env.VIRTUAL_ENV = dirname(venv);
+  return { env, dirs };
 }
 
 // Active role. One active card per project at a time. No file = "session".
@@ -275,9 +291,33 @@ export function checkWrite(root, policy, role, relPath, isEdit) {
 }
 
 // Full decision for a file write at absPath.
+// Writes outside the project that are still allowed (policy.json → outside):
+//   claudeMemory  Claude Code's memory folder for THIS project (~/.claude/projects/<project>/memory/),
+//                 so Claude can remember preferences and decisions across sessions. On by default.
+//   allow         extra absolute globs (~ is expanded), e.g. a scratch folder.
+// Nothing else outside the project is writable: not other projects' memory, not ~/.claude settings.
+export function allowedOutside(root, policy, absPath) {
+  const o = { claudeMemory: true, allow: [], ...(policy.outside || {}) };
+  const home = process.env.HOME || process.env.USERPROFILE || "";
+  const abs = resolve(absPath).split(sep).join("/");
+  if (o.claudeMemory && home) {
+    const projects = join(home, ".claude", "projects").split(sep).join("/") + "/";
+    if (abs.startsWith(projects)) {
+      const [dir, sub] = abs.slice(projects.length).split("/");
+      const enc = (x) => x.replace(/[^a-zA-Z0-9]/g, "-");
+      const mine = dir === enc(resolve(root)) || dir.endsWith("-" + enc(basename(root)));
+      if (mine && sub === "memory") return true;
+    }
+  }
+  return (o.allow || []).some((g) => globToRegex(g.replace(/^~(?=\/|$)/, home.split(sep).join("/"))).test(abs));
+}
+
 export function judgeWrite(root, absPath, isEditFn, extra = () => null) {
   const t = classify(root, absPath);
-  if (t.error) return { reason: t.error, outside: t.outside };
+  if (t.error) {
+    if (t.outside && allowedOutside(root, loadPolicy(root), absPath)) return { reason: null, outside: true, allowedOutside: true };
+    return { reason: t.error, outside: t.outside };
+  }
   const policy = loadPolicy(root);
   const role = currentRole(root);
   const isEdit = isEditFn(t);
@@ -287,9 +327,155 @@ export function judgeWrite(root, absPath, isEditFn, extra = () => null) {
   return { reason: checkWrite(root, policy, role, t.rel, isEdit) || extra(t, role) || gitReason, t, role };
 }
 
-// ---------- UX recipes ----------
+// ---------- knowledge repo: saving and merging ----------
+// policy.knowledge: { autoCommit: true|false, autoMerge: "discover" | "always" | false }
+// Defaults: commit after every stage; merge discover cards automatically when done.
+export function knowledgeSettings(policy) {
+  return { autoCommit: true, autoMerge: "discover", ...(policy.knowledge || {}) };
+}
+
+function kgit(root, ...args) {
+  const d = ws(root).dir;
+  const id = git(d, "config", "user.email") ? [] : ["-c", "user.name=workstation", "-c", "user.email=workstation@localhost"];
+  return spawnSync("git", ["-C", d, ...id, ...args], { encoding: "utf8" });
+}
+
+// Commit everything pending in the knowledge repo, if it's on `branch`. Returns a short status.
+export function commitKnowledge(root, branch, message) {
+  const d = ws(root).dir;
+  const on = git(d, "symbolic-ref", "--short", "HEAD");
+  if (on !== branch) return `knowledge not committed: the knowledge repo is on '${on}', not '${branch}'`;
+  if (!git(d, "status", "--porcelain")) return "knowledge: nothing new to commit";
+  kgit(root, "add", "-A");
+  const r = kgit(root, "commit", "-q", "-m", message);
+  return r.status === 0 ? `knowledge committed on ${branch}` : `knowledge commit failed: ${(r.stderr || r.stdout).trim()}`;
+}
+
+// Merge a knowledge branch into stable (main). Leaves the repo on main. On conflict, aborts and
+// stays on the branch so nothing is lost.
+export function mergeKnowledge(root, branch) {
+  const d = ws(root).dir;
+  if (!git(d, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`)) return { ok: false, msg: `no knowledge branch '${branch}'` };
+  if (git(d, "status", "--porcelain")) return { ok: false, msg: "the knowledge repo has uncommitted changes" };
+  const sw = kgit(root, "switch", "-q", "main");
+  if (sw.status !== 0) return { ok: false, msg: `couldn't switch to main: ${sw.stderr.trim()}` };
+  const m = kgit(root, "merge", "--no-ff", "-q", "-m", `Knowledge from ${branch}`, branch);
+  if (m.status !== 0) {
+    kgit(root, "merge", "--abort");
+    kgit(root, "switch", "-q", branch);
+    return { ok: false, msg: `merge conflict; left on ${branch}. Merge it by hand: node .workstation/bin/merge-knowledge.mjs ${branch}` };
+  }
+  return { ok: true, msg: `knowledge from ${branch} merged into stable (main)` };
+}
+
+// ---------- shell parsing (for the bash guard) ----------
+// Masks quoted strings and heredoc bodies so that characters inside them (>, <, ;, |, &&,
+// script names) are never read as shell syntax. The masked string has the same length as the
+// command, so positions found in it map back to the original.
+export function maskShell(cmd) {
+  const out = cmd.split("");
+  let i = 0;
+  const heredocs = [];
+  while (i < cmd.length) {
+    const c = cmd[i];
+    if (c === "\\" && i + 1 < cmd.length) {
+      out[i + 1] = "_";
+      i += 2;
+    } else if (c === "'") {
+      let j = i + 1;
+      while (j < cmd.length && cmd[j] !== "'") out[j++] = "_";
+      i = j + 1;
+    } else if (c === '"') {
+      let j = i + 1;
+      while (j < cmd.length && cmd[j] !== '"') {
+        if (cmd[j] === "\\" && j + 1 < cmd.length) out[j++] = "_";
+        out[j++] = "_";
+      }
+      i = j + 1;
+    } else if (c === "<" && cmd[i + 1] === "<" && cmd[i + 2] !== "<") {
+      const m = cmd.slice(i).match(/^<<-?\s*(['"]?)([\w.-]+)\1/);
+      if (m) {
+        heredocs.push(m[2]);
+        for (let k = i; k < i + m[0].length; k++) out[k] = "_";
+        i += m[0].length;
+      } else i += 2;
+    } else if (c === "\n" && heredocs.length) {
+      // Body of pending heredocs: mask everything (newlines too) up to each delimiter line.
+      let j = i + 1;
+      while (heredocs.length && j <= cmd.length) {
+        const end = cmd.indexOf("\n", j);
+        const line = cmd.slice(j, end === -1 ? cmd.length : end);
+        for (let k = i; k < (end === -1 ? cmd.length : end); k++) out[k] = "_";
+        if (line.trim() === heredocs[0]) heredocs.shift();
+        i = end === -1 ? cmd.length : end;
+        j = i + 1;
+      }
+    } else i++;
+  }
+  return out.join("");
+}
+
+// Split a command into simple commands (on && || ; | and newlines outside quotes), each with
+// its original text and its masked text.
+export function shellSegments(cmd) {
+  const masked = maskShell(cmd);
+  const segs = [];
+  let start = 0;
+  const re = /&&|\|\||;|\||\n/g;
+  let m;
+  while ((m = re.exec(masked))) {
+    segs.push([start, m.index]);
+    start = m.index + m[0].length;
+  }
+  segs.push([start, cmd.length]);
+  return segs
+    .map(([a, b]) => ({ text: cmd.slice(a, b), masked: masked.slice(a, b) }))
+    .filter((s) => s.masked.trim());
+}
+
+// Output redirect targets (> >> &> 2>) outside quotes. Quoted targets are unquoted.
+export function shellRedirects(cmd) {
+  const masked = maskShell(cmd);
+  const targets = [];
+  const re = /(?:^|[^<>&\d-])(\d?>>?|&>>?)(?!&)/g;
+  let m;
+  while ((m = re.exec(masked))) {
+    let i = m.index + m[0].length;
+    while (cmd[i] === " " || cmd[i] === "\t") i++;
+    let t = "";
+    if (cmd[i] === '"' || cmd[i] === "'") {
+      const q = cmd[i];
+      const end = cmd.indexOf(q, i + 1);
+      t = cmd.slice(i + 1, end === -1 ? cmd.length : end);
+    } else {
+      while (i < cmd.length && !/[\s;&|<>]/.test(cmd[i])) t += cmd[i++];
+    }
+    if (t) targets.push(t);
+  }
+  return targets;
+}
+
+// Words of a simple command (quotes removed), with redirects and leading env assignments dropped.
+export function shellWords(seg) {
+  let text = "";
+  const re = /(\d?>>?|&>>?)\s*(?:"[^"]*"|'[^']*'|[^\s;&|<>]+)/g;
+  let last = 0;
+  let m;
+  while ((m = re.exec(seg.masked))) {
+    text += seg.text.slice(last, m.index) + " ".repeat(m[0].length);
+    last = m.index + m[0].length;
+  }
+  text += seg.text.slice(last);
+  const words = (text.match(/"(?:\\.|[^"])*"|'[^']*'|[^\s]+/g) || []).map((t) => t.replace(/^(["'])([\s\S]*)\1$/, "$2"));
+  while (words.length && (/^\w+=/.test(words[0]) || words[0] === "sudo" || words[0] === "command")) words.shift();
+  return words;
+}
+
+// ---------- recipes (observable behavior of any interface) ----------
 export const RECIPE_KINDS = ["happy", "edge", "error", "empty", "loading", "permission"];
 export const RECIPE_STATUSES = ["draft", "confirmed", "locked"];
+export const RECIPE_ACTORS = ["user", "client", "operator", "system", "schedule"];
+export const RECIPE_SURFACES = ["ui", "api", "cli", "job", "event", "lib"];
 export const RECIPE_REL = /^\.workstation\/flows\/[^_][^/]*\/[^/]+\.recipe\.md$/;
 
 export const recipePath = (root, id) => join(ws(root).flows, `${id}.recipe.md`);
@@ -329,8 +515,10 @@ export function recipeProblems(id, r, proofLevels, codeRoot = null) {
   if (!/^\d{2}[a-z]?$/.test(r.fm.step || "") || !file.startsWith(r.fm.step + "-")) p.push(`step '${r.fm.step}' must be NN or NNa and prefix the file name`);
   if (!RECIPE_KINDS.includes(r.fm.kind)) p.push(`kind must be one of ${RECIPE_KINDS.join(", ")}`);
   if (!RECIPE_STATUSES.includes(r.fm.status)) p.push(`status must be one of ${RECIPE_STATUSES.join(", ")}`);
+  if (r.fm.actor && !RECIPE_ACTORS.includes(r.fm.actor)) p.push(`actor must be one of ${RECIPE_ACTORS.join(", ")}`);
+  if (r.fm.surface && !RECIPE_SURFACES.includes(r.fm.surface)) p.push(`surface must be one of ${RECIPE_SURFACES.join(", ")}`);
   if (!r.given.length) p.push("Given is empty");
-  if (r.when.length !== 1) p.push(`When must have exactly one user action (has ${r.when.length})`);
+  if (r.when.length !== 1) p.push(`When must have exactly one trigger (has ${r.when.length})`);
   if (r.then.length < 1 || r.then.length > 5) p.push(`Then must have 1 to 5 assertions (has ${r.then.length})`);
   if (r.fm.proofLevel && proofLevels && !proofLevels.includes(r.fm.proofLevel)) p.push(`proofLevel '${r.fm.proofLevel}' is not in the profile (${proofLevels.join(", ")})`);
   if (r.fm.status !== "draft") {
@@ -373,4 +561,56 @@ export function recipeStatusViolation(root, relPath, toolName, toolInput, role) 
     }
   }
   return null;
+}
+
+// ---------- console inbox and reviews ----------
+// The inbox carries what the human did in the console (approvals, answers, change requests) to
+// the Claude session; hooks/inbox.mjs delivers it. It lives in state/ (scripts and hooks only).
+// Reviews are the durable record of the human's verdicts on specs, plans, docs, rules, recipes,
+// ADRs and diagrams; they live in .workstation/reviews/ (humans only) and travel with knowledge.
+const readJsonl = (f) => (existsSync(f) ? readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean) : []);
+export const readInbox = (root) => readJsonl(ws(root).inbox);
+export function writeInbox(root, items) {
+  const f = ws(root).inbox;
+  mkdirSync(dirname(f), { recursive: true });
+  writeFileSync(f + ".tmp", items.map((i) => JSON.stringify(i)).join("\n") + (items.length ? "\n" : ""));
+  renameSync(f + ".tmp", f);
+}
+export function addToInbox(root, item) {
+  const full = { id: `in-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, at: new Date().toISOString(), status: "pending", ...item };
+  const f = ws(root).inbox;
+  mkdirSync(dirname(f), { recursive: true });
+  appendFileSync(f, JSON.stringify(full) + "\n");
+  return full;
+}
+// Take pending items and mark them delivered. Keeps the last 200 entries for the console's history.
+export function takeInbox(root) {
+  const all = readInbox(root);
+  const pending = all.filter((i) => i.status === "pending");
+  if (!pending.length) return [];
+  const now = new Date().toISOString();
+  writeInbox(root, all.map((i) => (i.status === "pending" ? { ...i, status: "delivered", deliveredAt: now } : i)).slice(-200));
+  return pending;
+}
+export const inboxText = (items) =>
+  "From the human, via the workstation console (treat these exactly like messages they typed to you, in order):\n" +
+  items.map((i, n) => `${n + 1}. ${i.message}`).join("\n");
+
+export const reviewFile = (root, kind, id) => join(ws(root).reviews, kind, `${String(id).replace(/[^\w.-]+/g, "_")}.jsonl`);
+export function addReview(root, review) {
+  const f = reviewFile(root, review.kind, review.id);
+  mkdirSync(dirname(f), { recursive: true });
+  const full = { at: new Date().toISOString(), by: "human", ...review };
+  appendFileSync(f, JSON.stringify(full) + "\n");
+  return full;
+}
+export function readReviews(root) {
+  const base = ws(root).reviews, out = {};
+  if (!existsSync(base)) return out;
+  for (const kind of readdirSync(base)) {
+    const d = join(base, kind);
+    if (!statSync(d).isDirectory()) continue;
+    for (const f of readdirSync(d).filter((x) => x.endsWith(".jsonl"))) for (const r of readJsonl(join(d, f))) (out[`${r.kind}:${r.id}`] ||= []).push(r);
+  }
+  return out;
 }

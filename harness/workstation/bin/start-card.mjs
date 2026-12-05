@@ -6,7 +6,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { rootOrExit, ws, loadPolicy, currentRole, git, branchMatches, checkoutOf, loadProject } from "../hooks/lib.mjs";
+import { rootOrExit, ws, loadPolicy, currentRole, git, branchMatches, checkoutOf, loadProject, knowledgeSettings, commitKnowledge } from "../hooks/lib.mjs";
 
 const args = process.argv.slice(2);
 const opt = (k) => (args.includes(k) ? args[args.indexOf(k) + 1] : undefined);
@@ -47,9 +47,11 @@ const nc = spawnSync("node", [join(w.dir, "bin", "new-card.mjs"), ...(opt("--id"
 if (nc.status !== 0) fail(nc.stderr);
 const id = nc.stdout.trim();
 spawnSync("node", [join(w.dir, "bin", "set-role.mjs"), "card", id], { cwd: root });
+const policyAll = loadPolicy(root);
+const saved = knowledgeSettings(policyAll).autoCommit ? commitKnowledge(root, branch, `${id}: created`) : "knowledge: auto-commit off";
 
 console.log(`Card ${id} started (${type}).
   code:      ${branch} at ${checkout}
-  knowledge: .workstation/ on ${branch} (from stable main)
+  knowledge: .workstation/ on ${branch} (from stable main); ${saved}
   role:      card:${id}
 Next, in Claude Code from ${root}:  /work-card ${id}`);

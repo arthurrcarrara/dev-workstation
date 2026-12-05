@@ -1,13 +1,20 @@
 #!/usr/bin/env node
-// Record a pipeline event for a card (feeds card-report.mjs).
+// Record a pipeline event for a card (feeds card-report.mjs and the console).
 //   node .workstation/bin/card-log.mjs CARD-12 <event> [key=value ...]
 // Events: stage, plan-approved, human-intervention, task-done, sensor-fail, review,
 //         decision-opened, debt-created, done, aborted   (created and loop-trip are automatic)
+//
+// Knowledge is saved automatically (policy.json → knowledge):
+//   autoCommit  after every stage, plan approval, done or abort, the card's knowledge is committed
+//               on its own knowledge branch, so nothing sits unsaved
+//   autoMerge   on done: "discover" merges discover cards into stable knowledge right away,
+//               "always" merges every card, false leaves merging to the human
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { rootOrExit, ws, logCardEvent } from "../hooks/lib.mjs";
+import { rootOrExit, ws, logCardEvent, loadPolicy, cardSpec, knowledgeSettings, commitKnowledge, mergeKnowledge } from "../hooks/lib.mjs";
 
 const EVENTS = ["stage", "plan-approved", "human-intervention", "task-done", "sensor-fail", "review", "decision-opened", "debt-created", "done", "aborted"];
+const SAVE_ON = ["stage", "plan-approved", "done", "aborted"];
 const [id, event, ...kv] = process.argv.slice(2);
 const root = rootOrExit();
 if (!id || !EVENTS.includes(event)) {
@@ -25,3 +32,15 @@ const detail = Object.fromEntries(kv.map((p) => {
 }));
 logCardEvent(root, `card:${id}`, event, detail);
 console.log(`Logged ${event} for ${id}.`);
+
+const k = knowledgeSettings(loadPolicy(root));
+const spec = cardSpec(root, id) || {};
+if (k.autoCommit && SAVE_ON.includes(event) && spec.branch) {
+  const label = event === "stage" ? `stage ${detail.name ?? ""}`.trim() : event;
+  console.log(commitKnowledge(root, spec.branch, `${id}: ${label}`));
+}
+const mergeIt = k.autoMerge === "always" || (k.autoMerge === "discover" && spec.type === "discover");
+if (event === "done" && mergeIt && spec.branch) {
+  if (!k.autoCommit) console.log(commitKnowledge(root, spec.branch, `${id}: done`));
+  console.log(mergeKnowledge(root, spec.branch).msg);
+}

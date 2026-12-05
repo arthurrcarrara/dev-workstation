@@ -16,7 +16,7 @@ keeps: []
 - [ ] ...
 
 ## Recipes
-- `recipes:` the user-visible behavior this card delivers or fixes (flows/<flow>/<NN-slug>). For `new` cards they are the spec.
-- `keeps:` existing behavior this card must not break (e.g. the legacy screens a new submodule plugs into). They must be locked before any code changes.
+- `recipes:` the observable behavior this card delivers or fixes (.workstation/flows/<flow>/<NN-slug>). For `new` cards they are the spec.
+- `keeps:` existing behavior this card must not break (the screens, endpoints, commands or jobs this card plugs into or touches). They must be locked before any code changes.
 
 ## Out of scope

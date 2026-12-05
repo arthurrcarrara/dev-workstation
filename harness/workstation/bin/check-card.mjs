@@ -4,7 +4,7 @@
 //   node .workstation/bin/check-card.mjs CARD-123          ready check (before code)
 //   node .workstation/bin/check-card.mjs CARD-123 --done   done check (before closing)
 // Exit 0 = passes, 1 = problems listed.
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { loadProject, readFrontMatter, readClaims, readRecipe } from "../hooks/lib.mjs";
 
@@ -80,7 +80,9 @@ if (flag === "--done") {
     if (status(rid) && status(rid) !== "locked") problems.push(`recipe ${rid} is '${status(rid)}', not locked (node .workstation/bin/prove.mjs ${rid})`);
   }
   for (const dec of fm?.decisions || []) {
-    if (existsSync(join(root, ".workstation", "knowledge", "decisions", "open", `${dec}.md`))) problems.push(`decision ${dec} is still open`);
+    const openDir = join(root, ".workstation", "knowledge", "decisions", "open");
+    const stillOpen = existsSync(openDir) && readdirSync(openDir).some((f) => f === `${dec}.md` || f.startsWith(`${dec}-`));
+    if (stillOpen) problems.push(`decision ${dec} is still open`);
   }
 }
 

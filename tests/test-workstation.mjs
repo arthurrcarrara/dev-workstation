@@ -5,11 +5,12 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 
 const WS = join(fileURLToPath(import.meta.url), "..", "..");
 const tmp = mkdtempSync(join(tmpdir(), "ws-e2e-"));
-const P = join(tmp, "legacy-app");
+const P = join(tmp, "project");
 const OTHER = join(tmp, "other-repo");
 let failed = 0;
 const check = (desc, ok, detail = "") => {
@@ -56,10 +57,10 @@ check("project's tracked .claude/settings.json untouched", JSON.parse(readFileSy
 check("hooks are in settings.local.json", JSON.parse(readFileSync(join(P, ".claude", "settings.local.json"), "utf8")).hooks.PreToolUse.length === 3);
 check("knowledge repo exists on main with a first commit", git(["symbolic-ref", "--short", "HEAD"], W()).stdout.trim() === "main" && git(["log", "--oneline"], W()).stdout.trim().length > 0);
 check("harness copies are not knowledge", !git(["ls-files"], W()).stdout.includes("bin/") && git(["ls-files"], W()).stdout.includes("policy.json"));
-writeFileSync(W("config.json"), JSON.stringify({ profile: "generic", sensors: { test: "exit 0" }, proof: { flow: "node {file}" } }));
+writeFileSync(W("config.json"), JSON.stringify({ profile: "generic", sensors: { test: "exit 0" }, proof: { e2e: "node {file}" } }));
 git(["commit", "-qam", "config"], W());
 r = sh("node", [join(WS, "install.mjs"), P], WS);
-check("re-install keeps the project's config", JSON.parse(readFileSync(W("config.json"), "utf8")).proof.flow === "node {file}");
+check("re-install keeps the project's config", JSON.parse(readFileSync(W("config.json"), "utf8")).proof.e2e === "node {file}");
 check("re-install doesn't duplicate hooks", JSON.parse(readFileSync(join(P, ".claude", "settings.local.json"), "utf8")).hooks.PreToolUse.length === 3);
 check("re-install keeps the project invisible", git(["status", "--porcelain"]).stdout.trim() === "");
 
@@ -77,7 +78,22 @@ expect("harness: knowledge git internals", 2, write(W(".git", "config")));
 expect("INDEX.md is generated", 2, write(W("INDEX.md")));
 expect("session can open a decision", 0, write(W("knowledge", "decisions", "open", "DEC-001.md")));
 expect("only doc-sync edits the brief", 2, write(W("knowledge", "brief.md")));
+expect("a plain session can't write business rules", 2, write(W("knowledge", "rules", "billing.md")));
+bin("set-role", ["rule-extractor"]);
+expect("rule-extractor writes business rules", 0, write(W("knowledge", "rules", "billing.md")));
+bin("set-role", ["session"]);
 expect("another repository is off limits", 2, write(join(OTHER, "x.js")));
+// Claude Code's memory for THIS project is the one place outside the project agents may write.
+const HOME = join(tmp, "home");
+const memHook = (path) => spawnSync("node", [join(P, ".workstation", "hooks", "boundary-guard.mjs")], {
+  input: JSON.stringify({ session_id: "m", cwd: P, tool_name: "Write", tool_input: { file_path: path, content: "x" } }),
+  env: { ...process.env, CLAUDE_PROJECT_DIR: P, HOME }, encoding: "utf8",
+}).status;
+const mineKey = P.replace(/[^a-zA-Z0-9]/g, "-");
+expect("Claude may write its memory for this project", 0, memHook(join(HOME, ".claude", "projects", mineKey, "memory", "MEMORY.md")));
+expect("but not another project's memory", 2, memHook(join(HOME, ".claude", "projects", "-somewhere-else", "memory", "MEMORY.md")));
+expect("nor Claude's own settings", 2, memHook(join(HOME, ".claude", "settings.json")));
+expect("nor other files in this project's Claude folder", 2, memHook(join(HOME, ".claude", "projects", mineKey, "session.jsonl")));
 expect("scratch outside any repo is fine (shell)", 0, bash(`echo x > ${join(tmp, "scratch.txt")}`));
 
 // ---------- starting a card on YOUR branch ----------
@@ -107,18 +123,32 @@ writeFileSync(W("cards", "CARD-1", "claims.md"), "```claims\nsrc/loyalty/**\ne2e
 expect("claimed code in its worktree is allowed", 0, write(join(WT, "src", "loyalty", "Points.jsx")));
 expect("claimed code via shell in its worktree is allowed", 0, bash(`echo x > ${join(WT, "src", "loyalty", "x.js")}`));
 expect("relative shell write from the worktree is judged there", 0, bash("echo x > src/loyalty/y.js", WT));
-expect("legacy code outside claims stays untouched", 2, write(join(WT, "src", "header", "Header.jsx")));
+expect("existing code outside claims stays untouched", 2, write(join(WT, "src", "header", "Header.jsx")));
 expect("card creates an ADR", 0, write(W("knowledge", "decisions", "adr", "ADR-001.md")));
 expect("card creates debt", 0, write(W("knowledge", "debt", "DEBT-001.md")));
+expect("card records business rules", 0, write(W("knowledge", "rules", "billing.md")));
 writeFileSync(W("knowledge", "debt", "DEBT-001.md"), "x");
-expect("card can't edit existing debt", 2, edit(W("knowledge", "debt", "DEBT-001.md"), "x", "y"));
+expect("card updates existing debt on its own branch", 0, edit(W("knowledge", "debt", "DEBT-001.md"), "x", "y"));
 expect("card commits code on its branch", 0, bash("git commit -m x", WT));
 expect("card commits knowledge on its mirrored branch", 0, bash(`git -C ${W()} commit -m x`));
+// Quoted text and heredoc bodies are never shell syntax.
+expect("commit message with <noreply@...> is not a redirect", 0, bash('git commit -m "CARD-1: x" -m "Co-Authored-By: Claude <noreply@anthropic.com>"', WT));
+expect("> inside quotes is not a redirect", 0, bash('echo "a > .workstation/policy.json"', WT));
+expect("script names inside quotes aren't commands", 0, bash('git commit -m "ran set-role.mjs doc-sync and reset-guard.mjs"', WT));
+expect("heredoc body is not parsed as commands", 0, bash(`cat > ${join(tmp, "notes.txt")} <<'EOF'\nline > .workstation/policy.json\nrm .workstation/policy.json\nEOF`, WT));
+expect("a quoted redirect target is still checked", 2, bash('echo x > "src/header/Header.jsx"', WT));
+expect("a heredoc into a protected file is still blocked", 2, bash(`cat > ${W("policy.json")} <<EOF\n{}\nEOF`, WT));
+expect("card updates the brief on its own branch", 0, write(W("knowledge", "brief.md")));
+expect("card updates architecture on its own branch", 0, write(W("knowledge", "architecture", "overview.md")));
 expect("card can't push", 2, bash("git push origin feature/loyalty", WT));
 expect("card can't open PRs", 2, bash("gh pr create --title x --body y"));
 expect("gh reads are fine", 0, bash("gh pr list && gh api repos/o/r"));
 expect("card can't switch roles", 2, bash("node .workstation/bin/set-role.mjs doc-sync"));
 expect("card may return to session", 0, bash("node .workstation/bin/set-role.mjs session"));
+bin("set-role", ["rule-extractor"]);
+expect("any role may return to session", 0, bash("node .workstation/bin/set-role.mjs session"));
+expect("but not take another role", 2, bash("node .workstation/bin/set-role.mjs doc-sync"));
+bin("set-role", ["card", "CARD-1"]);
 expect("agents can't reset the loop guard", 2, bash("node .workstation/bin/reset-guard.mjs"));
 expect("agents can't merge knowledge", 2, bash("node .workstation/bin/merge-knowledge.mjs feature/loyalty"));
 expect("no --no-verify", 2, bash("git commit --no-verify -m x", WT));
@@ -134,13 +164,13 @@ expect("card can't write in another feature's checkout", 2, write(join(P, ".work
 expect("card can't commit in another feature's checkout", 2, bash("git commit -m x", join(P, ".worktrees", "feature-other")));
 
 // ---------- recipes ----------
-const recipe = (id, { status = "draft", evidence = "- src/header/Header.jsx:1", proof = "null", open = "[]", when = ["- Click the points badge"] } = {}) => {
+const recipe = (id, { status = "draft", evidence = "- src/header/Header.jsx:1", proof = "null", open = "[]", when = ["- Click the points badge"], actor = "user", surface = "ui", then = "- Points total is shown" } = {}) => {
   const [flow, file] = id.split("/");
   mkdirSync(W("flows", flow), { recursive: true });
   writeFileSync(W("flows", flow, `${file}.recipe.md`), [
-    "---", `id: ${id}`, `flow: ${flow}`, `step: ${file.slice(0, 2)}`, "kind: happy", `status: ${status}`, "rules: []", "components: []",
-    "proofLevel: flow", `proof: ${proof}`, `open: ${open}`, "confirmedBy: null", "---", `# ${file}`, "", "## Given", "- Logged in", "",
-    "## When", ...when, "", "## Then", "- Points total is shown", "", "## Evidence", evidence, "",
+    "---", `id: ${id}`, `flow: ${flow}`, `step: ${file.slice(0, 2)}`, "kind: happy", `actor: ${actor}`, `surface: ${surface}`, `status: ${status}`, "rules: []", "components: []",
+    "proofLevel: e2e", `proof: ${proof}`, `open: ${open}`, "confirmedBy: null", "---", `# ${file}`, "", "## Given", "- Logged in", "",
+    "## When", ...when, "", "## Then", then, "", "## Evidence", evidence, "",
   ].join("\n"));
 };
 recipe("header/01-render");
@@ -148,8 +178,16 @@ expect("agent can't confirm a recipe by hand", 2, edit(W("flows", "header", "01-
 expect("recipes can't be edited via shell", 2, bash(`sed -i 's/draft/locked/' ${W("flows", "header", "01-render.recipe.md")}`));
 recipe("header/02-two", { when: ["- Click", "- Click again"] });
 r = bin("check-recipes");
-check("check-recipes rejects two Whens", r.status === 1 && /exactly one user action/.test(r.stdout), r.stdout);
+check("check-recipes rejects two Whens", r.status === 1 && /exactly one trigger/.test(r.stdout), r.stdout);
 rmSync(W("flows", "header", "02-two.recipe.md"));
+recipe("invoice-api/01-create", { actor: "client", surface: "api", when: ["- POST /invoices with a valid body"], then: "- Responds 201 with the invoice id", evidence: "- src/api/invoices.js:20" });
+recipe("nightly-sync/01-run", { actor: "schedule", surface: "job", when: ["- The 02:00 sync job runs"], then: "- Changed records are exported to the warehouse", evidence: "- jobs/sync.js:5" });
+r = bin("check-recipes");
+check("API and job recipes are valid recipes", r.status === 0 && /3 recipes/.test(r.stdout), r.stdout);
+recipe("nightly-sync/02-bad", { actor: "robot", surface: "fax" });
+r = bin("check-recipes");
+check("unknown actor and surface are rejected", r.status === 1 && /actor must be one of/.test(r.stdout) && /surface must be one of/.test(r.stdout), r.stdout);
+rmSync(W("flows", "nightly-sync", "02-bad.recipe.md"));
 r = bin("confirm-recipe", ["header/01-render", "--by", "recipe-reviewer"]);
 check("confirm-recipe promotes a valid draft", r.status === 0 && /status: confirmed/.test(readFileSync(W("flows", "header", "01-render.recipe.md"), "utf8")), r.stdout + r.stderr);
 check("FLOW.md generated", existsSync(W("flows", "header", "FLOW.md")));
@@ -184,6 +222,17 @@ r = bin("check-card", ["CARD-1", "--done"]);
 check("done requires everything locked and tasks done", r.status === 1 && /not locked/.test(r.stdout) && /not done/.test(r.stdout), r.stdout);
 r = bin("run-sensors");
 check("sensors run in the card's worktree", r.status === 0 && r.stdout.includes(WT), r.stdout);
+// Tools from the checkout's virtualenv resolve without editing config.json.
+mkdirSync(join(WT, ".venv", "bin"), { recursive: true });
+writeFileSync(join(WT, ".venv", "bin", "ws-fake-tool"), "#!/bin/sh\necho fake-tool-ran\n", { mode: 0o755 });
+{
+  const cfgPath = W("config.json"), before = readFileSync(cfgPath, "utf8");
+  const c = JSON.parse(before); c.sensors = { test: "ws-fake-tool" }; writeFileSync(cfgPath, JSON.stringify(c));
+  r = bin("run-sensors");
+  check("sensors find tools in the checkout's .venv/bin", r.status === 0 && /fake-tool-ran/.test(r.stdout + r.stderr) && /tools from \.venv\/bin/.test(r.stdout), r.stdout + r.stderr);
+  writeFileSync(cfgPath, before);
+}
+rmSync(join(WT, ".venv"), { recursive: true, force: true });
 
 // ---------- metrics ----------
 bin("card-log", ["CARD-1", "review", "mustFix=1", "round=1"]);
@@ -191,6 +240,85 @@ bin("card-log", ["CARD-1", "human-intervention", "reason=claim"]);
 r = bin("card-report", ["--json"]);
 const row = JSON.parse(r.stdout).find((x) => x.id === "CARD-1");
 check("card report counts events", row && row.reviewRounds === 1 && row.mustFix === 1 && row.interventions === 1, r.stdout);
+
+// ---------- console ----------
+writeFileSync(W("knowledge", "decisions", "open", "DEC-002-delimiter.md"), "# DEC-002: CSV delimiter\n\n- **Status:** open\n\n## Question\nComma or </script><script>alert(1)</script>?\n\n## Options\n1. **A:** Comma (spreadsheet default)\n2. **B:** Semicolon\n");
+r = bin("gen-console");
+const con = existsSync(W("state", "console.html")) ? readFileSync(W("state", "console.html"), "utf8") : "";
+const conData = (html) => { try { return JSON.parse(html.match(/<script type="application\/json" id="ws-data">([\s\S]*?)<\/script>/)[1]); } catch { return null; } };
+const cd = conData(con) || {};
+if (process.env.WS_CONSOLE_COPY) writeFileSync(process.env.WS_CONSOLE_COPY, con); // for eyeballing the UI
+check("console is generated in state/ (never committed)", r.status === 0 && con.startsWith("<!DOCTYPE html>") && !git(["status", "--porcelain"], W()).stdout.includes("console.html"), r.stderr);
+check("console is one offline file: its styles and script are inlined", !/<(script|link)[^>]+(src|href)=/.test(con) && /<style>[\s\S]+\.tabs/.test(con) && con.includes('"Rules & recipes"'));
+check("console script parses", (() => { try { new vm.Script(con.match(/<script>([\s\S]*)<\/script>/)[1]); return true; } catch (e) { return false; } })());
+check("console data shows the active card", cd.activeId === "CARD-1" && (cd.cards || []).some((c) => c.id === "CARD-1" && c.branch === "feature/loyalty"));
+check("console asks for the open decision with an answer form", (cd.openDecs || []).some((d) => d.id === "DEC-002") && (cd.steps || []).some((s) => s.decision === "DEC-002"));
+check("console offers the decision's options as choices", JSON.stringify((cd.openDecs || []).find((d) => d.id === "DEC-002")?.options) === JSON.stringify([{ key: "A", text: "Comma (spreadsheet default)" }, { key: "B", text: "Semicolon" }]));
+check("console embeds its font so it looks the same offline on any machine", /@font-face\{font-family:"Inter"[^}]*base64/.test(con));
+check("console lists recipes with status, actor and surface", (cd.recipes || []).some((x) => x.id === "invoice-api/01-create" && x.surface === "api" && x.actor === "client" && !!x.status) && (cd.recipes || []).some((x) => x.status === "locked"));
+check("console carries rules, metrics, settings and boundaries", Array.isArray(cd.rules) && (cd.metrics || []).some((m) => m.id === "CARD-1") && cd.settings && /Workstation index and write boundaries/.test(cd.settings.indexHtml));
+check("console reports the installed workstation version", cd.version && typeof cd.version.commit === "string");
+check("console escapes content", !con.includes("<script>alert") && con.split("</script>").length === 3 && /alert\(1\)/.test(JSON.stringify(cd.openDecs)));
+
+// ---------- interactive console: serve.mjs, the inbox hook and their guards ----------
+{
+  const { spawn } = await import("node:child_process");
+  const port = 47000 + Math.floor(Math.random() * 900);
+  const srv = spawn("node", [W("bin", "serve.mjs"), "--port", String(port)], { cwd: P, env: { ...process.env, WS_PORT: "" } });
+  let printed = "";
+  const link = await new Promise((ok) => { srv.stdout.on("data", (b) => { printed += b; const m = printed.match(/http:\/\/127\.0\.0\.1:\d+\/\?t=[\w-]+/); if (m) ok(m[0]); }); setTimeout(() => ok(null), 8000); });
+  check("serve.mjs prints a 127.0.0.1 link with a secret", !!link, printed);
+  const base = link ? link.split("/?")[0] : `http://127.0.0.1:${port}`;
+  const req = (path, opts = {}) => fetch(base + path, { redirect: "manual", ...opts }).catch((e) => ({ status: 0, text: async () => String(e), json: async () => ({}), headers: new Headers() }));
+  check("the console refuses visitors without the secret", (await req("/")).status === 403);
+  check("a wrong secret is refused", (await req("/?t=nope")).status === 403);
+  const login = await req(link.slice(base.length));
+  const cookieHdr = (login.headers.get("set-cookie") || "").split(";")[0];
+  check("the right link sets a strict, http-only cookie", login.status === 303 && /HttpOnly/.test(login.headers.get("set-cookie") || "") && /SameSite=Strict/.test(login.headers.get("set-cookie") || ""));
+  const page = await req("/", { headers: { cookie: cookieHdr } });
+  const pageHtml = await page.text(); if (process.env.WS_DUMP) writeFileSync(process.env.WS_DUMP, pageHtml);
+  check("the live console is served with live mode on", page.status === 200 && conData(pageHtml)?.serve === true, page.status + " " + pageHtml.slice(0, 300));
+  const post = (body, headers = {}) => req("/api/action", { method: "POST", headers: { cookie: cookieHdr, "Content-Type": "application/json", "X-Workstation": "1", ...headers }, body: JSON.stringify(body) });
+  check("actions need the console's own header", (await post({ type: "message", text: "hi" }, { "X-Workstation": "" })).status === 403);
+  check("actions from another origin are refused", (await post({ type: "message", text: "hi" }, { Origin: "http://evil.example" })).status === 403);
+  const rebind = await new Promise((ok) => { const r2 = (require_ => null); import("node:http").then(({ request }) => { const q = request({ host: "127.0.0.1", port: Number(base.split(":").pop()), path: "/data", headers: { Host: "evil.example", cookie: cookieHdr } }, (res) => ok(res.statusCode)); q.on("error", () => ok(0)); q.end(); }); });
+  check("a foreign Host header is refused (DNS rebinding)", rebind === 421);
+  check("unknown actions are refused", (await post({ type: "push" })).status === 400);
+  let res = await post({ type: "review", kind: "spec", id: "CARD-1", verdict: "approve", label: "the spec for CARD-1" });
+  check("approving a spec in the console records a review", res.status === 200 && existsSync(W("reviews", "spec", "CARD-1.jsonl")) && /"verdict":"approve"/.test(readFileSync(W("reviews", "spec", "CARD-1.jsonl"), "utf8")));
+  res = await post({ type: "review", kind: "diagram", id: "#docs/brief#diagram-1", verdict: "changes", note: "Show the retry path", label: "diagram 1 in Brief" });
+  check("requesting changes on a diagram records it", res.status === 200 && existsSync(W("reviews", "diagram")));
+  check("changes need a note", (await post({ type: "review", kind: "spec", id: "CARD-1", verdict: "changes" })).status === 400);
+  res = await post({ type: "answer-decision", id: "DEC-002", answer: "A, because spreadsheets" });
+  check("answering a decision queues it for the session", res.status === 200);
+  check("answering a decision that isn't open is refused", (await post({ type: "answer-decision", id: "DEC-999", answer: "x" })).status === 400);
+  const data = await (await req("/data", { headers: { cookie: cookieHdr } })).json();
+  check("the console data shows reviews and the waiting inbox", data.reviews?.["spec:CARD-1"]?.length === 1 && data.inbox.filter((i) => i.status === "pending").length === 3);
+  const inbox = (event) => spawnSync("node", [W("hooks", "inbox.mjs")], { input: JSON.stringify({ hook_event_name: event, session_id: "t", cwd: P }), env: { ...process.env, CLAUDE_PROJECT_DIR: P }, encoding: "utf8" });
+  let h = inbox("Stop");
+  let hj = {}; try { hj = JSON.parse(h.stdout); } catch {}
+  check("when Claude stops, the inbox hook hands it the console's messages", hj.decision === "block" && /I approved the spec for CARD-1/.test(hj.reason) && /Decision DEC-002: A, because spreadsheets/.test(hj.reason) && /Please change diagram 1 in Brief: Show the retry path/.test(hj.reason), h.stdout + h.stderr);
+  h = inbox("Stop");
+  check("delivered messages aren't delivered twice (no stop loop)", h.status === 0 && h.stdout === "");
+  await post({ type: "message", text: "Use the existing logger" });
+  h = inbox("UserPromptSubmit");
+  check("with your next message, pending items are added to its context", /Use the existing logger/.test(JSON.parse(h.stdout || "{}").hookSpecificOutput?.additionalContext || ""), h.stdout);
+  check("subagents don't take the human's messages", (await post({ type: "message", text: "later" })).status === 200 && inbox("SubagentStop").stdout === "" && JSON.parse(readFileSync(W("state", "inbox.jsonl"), "utf8").trim().split("\n").pop()).status === "pending");
+  const pendingId = JSON.parse(readFileSync(W("state", "inbox.jsonl"), "utf8").trim().split("\n").pop()).id;
+  check("a waiting message can be withdrawn", (await post({ type: "cancel-inbox", id: pendingId })).status === 200 && !readFileSync(W("state", "inbox.jsonl"), "utf8").includes(pendingId));
+  res = await post({ type: "approve-plan", card: "CARD-1" });
+  check("approving the plan logs plan-approved for the card", res.status === 200 && /plan-approved/.test(readFileSync(W("cards", "CARD-1", "log.jsonl"), "utf8")));
+  srv.kill();
+  check("the installer adds the inbox hook for Stop and UserPromptSubmit", (() => { const hk = JSON.parse(readFileSync(join(P, ".claude", "settings.local.json"), "utf8")).hooks; return /inbox\.mjs/.test(JSON.stringify(hk.Stop)) && /inbox\.mjs/.test(JSON.stringify(hk.UserPromptSubmit)); })());
+  expect("agents can't start the console server", 2, bash("node .workstation/bin/serve.mjs --port 5000"));
+  expect("agents can't call the console API", 2, bash(`curl -X POST http://127.0.0.1:${port}/api/action -d '{}'`));
+  expect("agents can't forge reviews", 2, bash(`node -e "import('./.workstation/hooks/lib.mjs').then(m => m.addReview(process.cwd(), {kind:'spec', id:'CARD-1', verdict:'approve'}))"`));
+  expect("agents can't write the inbox", 2, bash("echo '{}' >> .workstation/state/inbox.jsonl"));
+  expect("agents can't write review files", 2, write(W("reviews", "spec", "CARD-9.jsonl")));
+}
+rmSync(W("knowledge", "decisions", "open", "DEC-002-delimiter.md"));
+expect("agents can't hand-edit the console", 2, write(W("state", "console.html")));
+check("/console skill is installed", existsSync(join(P, ".claude", "skills", "console", "SKILL.md")));
 
 // ---------- closing: knowledge merges after the code (human) ----------
 git(["add", "-A"], W());
@@ -207,11 +335,61 @@ writeFileSync(W("cards", "CARD-2", "claims.md"), "```claims\nsrc/**\n```\n");
 expect("discover card can't write code even if claimed", 2, write(join(P, ".worktrees", "feature-discover-header", "src", "header", "Header.jsx")));
 expect("discover card writes its knowledge", 0, write(W("cards", "CARD-2", "plan.md")));
 
-// ---------- loop guard ----------
-const codes = Array.from({ length: 6 }, () => spawnSync("node", [W("hooks", "loop-guard.mjs")], { input: JSON.stringify({ session_id: "loop", cwd: P, tool_name: "Bash", tool_input: { command: "npm test" } }), env: { ...process.env, CLAUDE_PROJECT_DIR: P } }).status);
-check("loop guard blocks the 6th identical command", codes.slice(0, 5).every((c) => c === 0) && codes[5] === 2, codes.join(","));
+// Knowledge saves itself: stages commit it; a discover card merges into stable when done.
+r = bin("card-log", ["CARD-2", "stage", "name=explore"]);
+check("a stage commits the card's knowledge", /knowledge committed on feature\/discover-header/.test(r.stdout) && git(["status", "--porcelain"], W()).stdout.trim() === "" && /CARD-2: stage explore/.test(git(["log", "-1", "--format=%s"], W()).stdout), r.stdout);
+check("start-card committed the card scaffold", git(["log", "--format=%s", "main..feature/discover-header"], W()).stdout.includes("CARD-2: created"));
+writeFileSync(W("knowledge", "rules", "sync.md"), "# rules\n");
+r = bin("card-log", ["CARD-2", "done"]);
+check("a done discover card merges into stable automatically", /merged into stable/.test(r.stdout) && git(["symbolic-ref", "--short", "HEAD"], W()).stdout.trim() === "main" && existsSync(W("knowledge", "rules", "sync.md")), r.stdout + r.stderr);
+bin("set-role", ["session"]);
+bin("gen-console");
+check("console has nothing left to do for a merged discover card", !/CARD-2 \(discover\) is done/.test(JSON.stringify(conData(readFileSync(W("state", "console.html"), "utf8")).steps)));
+
+// With autoMerge off, the console asks you to merge.
+git(["branch", "feature/discover-2", "v1.4.0"]);
+{ const pol = JSON.parse(readFileSync(W("policy.json"), "utf8")); pol.knowledge = { autoCommit: true, autoMerge: false }; writeFileSync(W("policy.json"), JSON.stringify(pol)); git(["commit", "-qam", "policy"], W()); }
+r = bin("start-card", ["--branch", "feature/discover-2", "--type", "discover", "--title", "More"]);
+writeFileSync(W("knowledge", "rules", "more.md"), "# more\n");
+r = bin("card-log", ["CARD-3", "done"]);
+check("autoMerge off: done commits but doesn't merge", /knowledge committed/.test(r.stdout) && !/merged into stable/.test(r.stdout) && git(["symbolic-ref", "--short", "HEAD"], W()).stdout.trim() === "feature/discover-2", r.stdout);
+bin("set-role", ["session"]);
+bin("gen-console");
+check("console tells you to merge a finished discover card's knowledge", /CARD-3 \(discover\) is done: merge its knowledge/.test(JSON.stringify(conData(readFileSync(W("state", "console.html"), "utf8")).steps)));
+check("merge-knowledge still works by hand", bin("merge-knowledge", ["feature/discover-2"]).status === 0 && existsSync(W("knowledge", "rules", "more.md")));
+check("installer flags an older or customized policy", (() => { const pol = JSON.parse(readFileSync(W("policy.json"), "utf8")); pol.rules[0].description = "custom"; writeFileSync(W("policy.json"), JSON.stringify(pol)); const o = sh("node", [join(WS, "install.mjs"), P], WS).stdout; return /--reset-policy/.test(o); })());
+r = sh("node", [join(WS, "install.mjs"), P, "--reset-policy"], WS);
+check("--reset-policy adopts the default and keeps a backup", r.status === 0 && existsSync(W("policy.json.bak")) && JSON.parse(readFileSync(W("policy.json"), "utf8")).rules[0].description !== "custom", r.stdout + r.stderr);
+
+// ---------- loop guard: real loops trip it, steady work doesn't ----------
+const loop = (session, tool, toolInput) =>
+  spawnSync("node", [W("hooks", "loop-guard.mjs")], { input: JSON.stringify({ session_id: session, cwd: P, tool_name: tool, tool_input: toolInput }), env: { ...process.env, CLAUDE_PROJECT_DIR: P } }).status;
+const specPath = W("cards", "CARD-1", "spec.md");
+let codes = Array.from({ length: 12 }, (_, i) => loop("answers", "Edit", { file_path: specPath, old_string: `Q${i}: ?`, new_string: `Q${i}: answer ${i}` }));
+check("recording 12 answers into spec.md one by one is not a loop", codes.every((c) => c === 0), codes.join(","));
+codes = Array.from({ length: 50 }, (_, i) => loop("doc", "Edit", { file_path: W("knowledge", "rules", "billing.md"), old_string: `r${i}`, new_string: `R${i}` }));
+check("50 distinct edits to a knowledge document are not a loop", codes.every((c) => c === 0));
+codes = Array.from({ length: 3 }, () => loop("same", "Edit", { file_path: join(WT, "src", "a.js"), old_string: "a", new_string: "b" }));
+check("the same edit made 3 times trips the guard", codes[0] === 0 && codes[1] === 0 && codes[2] === 2, codes.join(","));
+codes = [["a", "b"], ["b", "a"], ["a", "b"], ["b", "a"]].map(([o, n]) => loop("flip", "Edit", { file_path: join(WT, "src", "a.js"), old_string: o, new_string: n }));
+check("undoing and redoing the same change trips the guard", codes.slice(0, 3).every((c) => c === 0) && codes[3] === 2, codes.join(","));
+codes = ["v1", "v2", "v1", "v2", "v1"].map((c) => loop("rewrite", "Write", { file_path: join(WT, "src", "b.js"), content: c }));
+check("flipping a file between two versions trips the guard", codes.slice(0, 3).every((c) => c === 0) && codes.includes(2), codes.join(","));
+codes = Array.from({ length: 6 }, () => loop("stuck", "Bash", { command: "npm test" }));
+check("the same command 6 times with no change in between trips the guard", codes.slice(0, 5).every((c) => c === 0) && codes[5] === 2, codes.join(","));
+codes = Array.from({ length: 10 }, (_, i) => [loop("tdd", "Edit", { file_path: join(WT, "src", "c.js"), old_string: `x${i}`, new_string: `y${i}` }), loop("tdd", "Bash", { command: "npm test" })]).flat();
+check("running tests after every change is not a loop", codes.every((c) => c === 0), codes.join(","));
+codes = Array.from({ length: 41 }, (_, i) => loop("thrash", "Edit", { file_path: join(WT, "src", "d.js"), old_string: `p${i}`, new_string: `q${i}` }));
+check("more than 40 edits to one code file trips the guard", codes.slice(0, 40).every((c) => c === 0) && codes[40] === 2, codes.at(-1));
+
+// A decision file named with a slug still blocks done while open.
+const spec1 = readFileSync(specPath, "utf8");
+writeFileSync(specPath, spec1.replace(/^decisions: .*$/m, "decisions: [DEC-009]"));
+writeFileSync(W("knowledge", "decisions", "open", "DEC-009-loop-guard-edits.md"), "# open");
+check("open DEC-009-<slug>.md blocks done", /DEC-009 is still open/.test(bin("check-card", ["CARD-1", "--done"]).stdout));
+writeFileSync(specPath, spec1);
 
 check("project still has nothing visible to git", git(["status", "--porcelain"]).stdout.trim() === "", git(["status", "--porcelain"]).stdout);
-rmSync(tmp, { recursive: true, force: true });
+if (process.env.WS_KEEP) console.log("kept " + P); else rmSync(tmp, { recursive: true, force: true });
 console.log(failed ? `\n${failed} failed` : "\nAll passed");
 process.exit(failed ? 1 : 0);

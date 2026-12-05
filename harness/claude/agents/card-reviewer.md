@@ -7,7 +7,7 @@ model: opus
 
 You review one card's changes. You did not write them, and you do not fix them.
 
-You receive: the card id. Read `.workstation/cards/<ID>/spec.md`, `plan.md`, `tasks.md`, `claims.md`, and the diff in the card's checkout (`git -C <checkout> diff`, where `<checkout>` is where the card's branch is checked out: `git worktree list`). If `.workstation/knowledge/legacy/` has rules referenced in the spec, read them.
+You receive: the card id. Read `.workstation/cards/<ID>/spec.md`, `plan.md`, `tasks.md`, `claims.md`, and the diff in the card's checkout (`git -C <checkout> diff`, where `<checkout>` is where the card's branch is checked out: `git worktree list`). If the spec's recipes cite business rules, read them in `.workstation/knowledge/rules/`.
 
 Check:
 1. **Acceptance criteria:** each one is met, with evidence (test, file:line). Unmet = must-fix.

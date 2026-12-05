@@ -3,6 +3,8 @@ id: <flow>/<NN>-<slug>
 flow: <flow>
 step: <NN>
 kind: happy
+actor: user
+surface: ui
 status: draft
 rules: []
 components: []
@@ -11,29 +13,34 @@ proof: null
 open: []
 confirmedBy: null
 ---
-# <What the user sees change, in one line>
+# <What observably changes, in one line>
 
 ## Given
-- <starting state: screen, data, user, mocked API responses>
+- <starting state: data, who/what is acting, mocked external dependencies>
 
 ## When
-- <exactly ONE user action>
+- <exactly ONE trigger: a user action, an API call, a command, a scheduled run, an event>
 
 ## Then
-- <observable assertion 1>
-- <1 to 5 assertions, each visible to the user or checkable from outside>
+- <observable outcome 1>
+- <1 to 5 outcomes, each checkable from outside: what is shown, returned, stored, sent or emitted>
 
 ## Evidence
-- <file:line where this behavior lives (required for extracted recipes)>
+- <file:line @commit where this behavior lives, or the spec/card that defines new behavior>
 
 <!--
+A recipe is one observable behavior change of any interface. "Observable" means checkable from
+outside the code: a screen, an HTTP response, CLI output, a stored record, a message, a file.
+
 kind:       happy | edge | error | empty | loading | permission
-status:     draft -> confirmed (scripts/confirm-recipe.mjs) -> locked (scripts/prove.mjs)
+actor:      who or what triggers it: user | client | operator | system | schedule
+surface:    where it is observed: ui | api | cli | job | event | lib
+status:     draft -> confirmed (confirm-recipe.mjs) -> locked (prove.mjs)
             Agents never write confirmed/locked by hand; the hook blocks it.
 step:       two digits; variants share the number with a letter: 03, 03a, 03b
-rules:      legacy rule ids this recipe proves (knowledge/legacy/)
-components: components involved (feeds the knowledge graph)
-proofLevel: one of the profile's proof levels (lowest that proves every Then)
-proof:      path to the test that proves it
+rules:      business rule ids this recipe proves (.workstation/knowledge/rules/)
+components: the parts involved: components, modules, services, endpoints (feeds the knowledge graph)
+proofLevel: one of the profile's proof levels, the lowest that proves every Then
+proof:      path of the test that proves it, in the project (tests are code)
 open:       DEC ids; a recipe with open DECs can't be confirmed
 -->

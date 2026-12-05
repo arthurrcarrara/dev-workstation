@@ -1,5 +1,5 @@
 {
-  "$comment": "Write boundaries for this project. Paths are relative to the project root. Workstation data lives in .workstation/ (a nested, local git repo, excluded from the project's git). Code is written only in a worktree or checkout that is on the card's branch; code paths are relative to that checkout. Rules are checked top to bottom; first match wins. Roles: 'session' (default), 'card:<ID>', 'legacy-inspector', 'recipe-extractor', 'doc-sync'. '*' = any role. '{id}' captures a card id. Regenerate .workstation/INDEX.md after editing: node .workstation/bin/gen-index.mjs",
+  "$comment": "Write boundaries for this project. Paths are relative to the project root. Workstation data lives in .workstation/ (a nested, local git repo, excluded from the project's git). Code is written only in a worktree or checkout that is on the card's branch; code paths are relative to that checkout. Rules are checked top to bottom; first match wins. Roles: 'session' (default), 'card:<ID>', 'rule-extractor', 'recipe-extractor', 'doc-sync'. '*' = any role. '{id}' captures a card id. Regenerate .workstation/INDEX.md after editing: node .workstation/bin/gen-index.mjs",
   "rules": [
     {
       "path": ".git/**",
@@ -129,36 +129,40 @@
     },
     {
       "path": ".workstation/knowledge/brief.md",
-      "kind": "sync-only",
-      "description": "What Claude reads first about this project. Changed only by doc-sync.",
+      "kind": "knowledge",
+      "description": "What Claude reads first about this project. A card updates it on its own knowledge branch; you review it when you merge that branch (merge-knowledge.mjs).",
       "create": [
+        "card:*",
         "doc-sync"
       ],
       "edit": [
+        "card:*",
         "doc-sync"
       ]
     },
     {
       "path": ".workstation/knowledge/architecture/**",
-      "kind": "sync-only",
-      "description": "Living architecture overview. Changed only by doc-sync.",
+      "kind": "knowledge",
+      "description": "Living architecture overview. A card updates it on its own knowledge branch; you review it when you merge that branch.",
       "create": [
+        "card:*",
         "doc-sync"
       ],
       "edit": [
+        "card:*",
         "doc-sync"
       ]
     },
     {
-      "path": ".workstation/knowledge/legacy/**",
-      "kind": "owned",
-      "description": "Business rules extracted from code, each with file:line @commit and inferred/confirmed/locked status. Written by legacy-inspector or a card (usually discover).",
+      "path": ".workstation/knowledge/rules/**",
+      "kind": "rules",
+      "description": "Business rules, whatever their origin (code, spec, stakeholder), each with its source and draft/confirmed/locked status. Written by rule-extractor or a card.",
       "create": [
-        "legacy-inspector",
+        "rule-extractor",
         "card:*"
       ],
       "edit": [
-        "legacy-inspector",
+        "rule-extractor",
         "card:*"
       ]
     },
@@ -185,13 +189,14 @@
     },
     {
       "path": ".workstation/knowledge/debt/**",
-      "kind": "append-only",
-      "description": "Tech debt (DEBT-xxx), one file each. Cards create; only doc-sync updates status.",
+      "kind": "knowledge",
+      "description": "Tech debt (DEBT-xxx), one file each. Cards create and update them on their own knowledge branch; you review them when you merge it.",
       "create": [
         "card:*",
         "doc-sync"
       ],
       "edit": [
+        "card:*",
         "doc-sync"
       ]
     },
@@ -205,7 +210,7 @@
     {
       "path": ".workstation/flows/**",
       "kind": "recipes",
-      "description": "UX recipes. Drafted by recipe-extractor, a session or a card; status moves to confirmed/locked only through the recipe scripts.",
+      "description": "Recipes: observable behavior of any interface (UI, API, CLI, job, event, library). Drafted by recipe-extractor, a session or a card; status moves to confirmed/locked only through the recipe scripts.",
       "create": [
         "recipe-extractor",
         "session",
@@ -275,10 +280,28 @@
     "worktreeDir": ".worktrees/{branch}",
     "allowPush": false
   },
+  "knowledge": {
+    "$comment": "How card knowledge is saved. autoCommit: commit the card's knowledge on its own branch after every stage, plan approval, done or abort. autoMerge on done: 'discover' merges discover cards into stable knowledge right away (they change no code); 'always' merges every card without waiting for its code to be merged; false leaves all merging to you (merge-knowledge.mjs).",
+    "autoCommit": true,
+    "autoMerge": "discover"
+  },
+  "outside": {
+    "$comment": "Writes outside the project. Everything is blocked except: Claude Code's memory folder for this project (claudeMemory), so Claude can remember preferences and decisions across sessions; and any absolute globs in 'allow' (~ is expanded).",
+    "claudeMemory": true,
+    "allow": []
+  },
   "loopGuard": {
+    "$comment": "Trips on real loops, not steady work: the same command repeated with no file changed in between, the same edit made again, a change undone and redone, an unusual number of edits to one code file, or the session's total budget. Edits to workstation documents (cards, recipes, knowledge) never count toward fileEditBudget.",
     "sameCommandMax": 5,
-    "sameFileEditMax": 8,
+    "sameEditMax": 2,
+    "revertMax": 2,
+    "fileEditBudget": 40,
     "toolCallsMax": 400,
+    "budgetExempt": [
+      ".workstation/cards/**",
+      ".workstation/flows/**",
+      ".workstation/knowledge/**"
+    ],
     "message": "Loop guard: you are repeating yourself. Stop retrying. Write what you tried and what failed to .workstation/knowledge/decisions/open/DEC-<next>.md, then ask the human how to proceed."
   }
 }
