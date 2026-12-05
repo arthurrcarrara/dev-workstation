@@ -16,7 +16,7 @@ Prove recipe `.workstation/flows/<id>.recipe.md` with a test, then lock it. Only
 
 ## 2. Write the proof test
 
-Delegate to **card-builder** with:
+Delegate to **recipe-prover** with:
 - the recipe and its proof level
 - the project's test conventions: find an existing test of the same level and follow it
 - these rules:
