@@ -672,6 +672,43 @@ export function listRecipes(root, flowFilter) {
     .sort();
 }
 
+// ---------- business rules: .workstation/knowledge/rules/<domain>.md, one table row per rule ----------
+// draft → confirmed (a human agreed) → locked (every recipe citing it is proven).
+// superseded (replaced by another rule) and constraint (scope or architecture: nothing to prove)
+// are never expected to have a recipe.
+export const RULE_STATUSES = ["draft", "confirmed", "locked", "superseded", "constraint"];
+// A recipe may cite a rule by its full id (R-CP-013) or its number (013).
+export const citesRule = (recipeRules, ruleId) => (recipeRules || []).some((x) => x === ruleId || ruleId.endsWith(`-${x}`));
+
+// Lock every confirmed rule whose citing recipes are all locked, and record them in "Proven by".
+// `only` limits it to the rules a list of citations names (a recipe's rules:). Returns [{ id, file, by }] for the rules it locked.
+export function lockProvenRules(root, { only = null, dryRun = false } = {}) {
+  const dir = join(ws(root).knowledge, "rules");
+  if (!existsSync(dir)) return [];
+  const recipes = listRecipes(root).map((id) => ({ id, r: readRecipe(root, id) })).filter((x) => x.r);
+  const done = [];
+  for (const f of readdirSync(dir).filter((x) => x.endsWith(".md")).sort()) {
+    const p = join(dir, f), lines = readFileSync(p, "utf8").split("\n");
+    let changed = false;
+    lines.forEach((l, i) => {
+      if (!/^\|\s*R-/.test(l)) return;
+      const cells = l.split("|").slice(1, -1).map((c) => c.trim());
+      const id = cells[0];
+      if (cells[3] !== "confirmed" || (only && !citesRule(only, id))) return;
+      const by = recipes.filter((x) => citesRule(x.r.fm.rules, id));
+      if (!by.length || by.some((x) => x.r.fm.status !== "locked")) return;
+      while (cells.length < 5) cells.push("");
+      cells[3] = "locked";
+      cells[4] = by.map((x) => x.id).join(", ");
+      lines[i] = `| ${cells.join(" | ")} |`;
+      changed = true;
+      done.push({ id, file: `knowledge/rules/${f}`, by: by.map((x) => x.id) });
+    });
+    if (changed && !dryRun) writeFileSync(p, lines.join("\n"));
+  }
+  return done;
+}
+
 // Agents may not promote a recipe to confirmed/locked by hand, may not edit a locked recipe
 // except to unlock it (status back to draft), and modernize cards may not unlock at all.
 export function recipeStatusViolation(root, relPath, toolName, toolInput, role) {

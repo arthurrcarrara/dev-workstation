@@ -16,7 +16,7 @@ import { spawnSync, spawn } from "node:child_process";
 import { readFileSync, writeFileSync, existsSync, watch, readdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { rootOrExit, ws, git, currentRole, addToInbox, addReview, readInbox, writeInbox } from "../hooks/lib.mjs";
+import { rootOrExit, ws, git, currentRole, addToInbox, addReview, readInbox, writeInbox, lockProvenRules } from "../hooks/lib.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = rootOrExit();
@@ -52,7 +52,8 @@ const cardExists = (id) => /^CARD-\d+$/.test(id) && existsSync(join(w.cards, id,
 const fail = (msg) => { const e = new Error(msg); e.user = true; throw e; };
 
 // ---------- edits the human makes through the console ----------
-function setRuleStatus(ruleId, status) {
+// Returns the rule's file, or null when its status wasn't one of `from` (left as it was).
+function setRuleStatus(ruleId, status, from = null) {
   const dir = join(w.knowledge, "rules");
   for (const f of listMd(dir)) {
     const p = join(dir, f), src = readFileSync(p, "utf8");
@@ -62,6 +63,7 @@ function setRuleStatus(ruleId, status) {
     const cells = lines[i].split("|").slice(1, -1).map((c) => c.trim());
     while (cells.length < 4) cells.push("");
     if (cells[3] === "locked") fail(`${ruleId} is locked; it changes only through a card.`);
+    if (from && !from.includes(cells[3])) return null;
     cells[3] = status;
     lines[i] = `| ${cells.join(" | ")} |`;
     writeFileSync(p, lines.join("\n"));
@@ -115,7 +117,11 @@ const ACTIONS = {
       if (r.status !== 0) fail(`Can't confirm ${id} yet:\n${out(r)}`);
       extra = " (now confirmed)";
     }
-    if (verdict === "approve" && kind === "rule") { setRuleStatus(id, "confirmed"); extra = " (now confirmed)"; }
+    // Approving a draft rule confirms it; if every recipe citing it is already proven, it locks too.
+    // Superseded and constraint rules keep their status: the approval is recorded, nothing more.
+    if (verdict === "approve" && kind === "rule") {
+      if (setRuleStatus(id, "confirmed", ["draft", "confirmed", ""])) extra = lockProvenRules(root, { only: [id] }).length ? " (now confirmed and locked: its recipes are proven)" : " (now confirmed)";
+    }
     addReview(root, { kind, id, verdict, ...(note ? { note } : {}), label });
     const msg = verdict === "approve" ? `I approved ${label}${extra}.${note ? ` ${note}` : ""}` : verdict === "changes" ? `Please change ${label}: ${note}` : `A comment on ${label}: ${note}`;
     addToInbox(root, { kind: "review", target: `${kind}:${id}`, verdict, message: msg });

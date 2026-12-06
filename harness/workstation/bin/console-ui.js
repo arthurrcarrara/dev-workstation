@@ -13,7 +13,7 @@
 
   // ---------- small helpers ----------
   const TYPE_TONE = { new: "t-accent", maintain: "t-neutral", modernize: "t-ok", discover: "t-purple" };
-  const STATUS_TONE = { locked: "t-ok", confirmed: "t-accent", accepted: "t-accent", proved: "t-ok", "not proven": "t-warn", "file missing": "t-bad", missing: "t-bad", draft: "t-warn", done: "t-ok", aborted: "t-bad", open: "t-warn", scheduled: "t-accent", paid: "t-ok" };
+  const STATUS_TONE = { locked: "t-ok", confirmed: "t-accent", accepted: "t-accent", proved: "t-ok", "not proven": "t-warn", "file missing": "t-bad", missing: "t-bad", superseded: "t-neutral", constraint: "t-purple", draft: "t-warn", done: "t-ok", aborted: "t-bad", open: "t-warn", scheduled: "t-accent", paid: "t-ok" };
   const chip = (text, tone = "t-neutral") => `<span class="chip ${tone}">${esc(text)}</span>`;
   const typeChip = (t) => chip(t, TYPE_TONE[t] || "t-neutral");
   const statusChip = (s) => chip(s, STATUS_TONE[String(s).toLowerCase()] || "t-neutral");
@@ -400,7 +400,7 @@
         <li><div class="k">Delivered by</div>${cs.length ? cs.map((c) => `<a href="#card/${esc(c.id)}">${esc(c.id)} · ${esc(c.title)}</a>`).join("<br>") : "—"}</li>
       </ol>
       ${rs.length ? `<a href="#trace/all/${enc(`rule:${ruleId}`)}" style="display:inline-block;margin-top:8px;font-size:13px">See its chain on the trace map →</a>` : ""}
-      <div style="margin-top:12px">${locked ? `<div class="banner" style="padding:8px 10px;font-size:12px">Locked: every recipe that proves it passes its test.</div>` : rs.length ? `<div class="chip t-warn" style="white-space:normal;line-height:1.45;padding:8px 10px;border-radius:8px">Locks when ${rs.map((r) => esc(r.id)).join(", ")} pass their tests.</div>` : ""}</div>`;
+      <div style="margin-top:12px">${row.status === "superseded" ? `<div class="chip" style="white-space:normal;line-height:1.45;padding:8px 10px;border-radius:8px">Superseded: another rule replaced it, so nothing needs to prove it.</div>` : row.status === "constraint" ? `<div class="chip t-purple" style="white-space:normal;line-height:1.45;padding:8px 10px;border-radius:8px">A constraint: scope or architecture, not behavior a test can show. No recipe needed.</div>` : row.status === "locked" ? `<div class="banner" style="padding:8px 10px;font-size:12px">Locked: every recipe that proves it passes its test.</div>` : locked && row.status === "draft" ? `<div class="chip t-warn" style="white-space:normal;line-height:1.45;padding:8px 10px;border-radius:8px">Proven, but still draft: approve it and it locks at once.</div>` : locked ? `<div class="chip t-warn" style="white-space:normal;line-height:1.45;padding:8px 10px;border-radius:8px">Proven and confirmed: <code>node .workstation/bin/lock-rules.mjs</code> locks it.</div>` : rs.length ? `<div class="chip t-warn" style="white-space:normal;line-height:1.45;padding:8px 10px;border-radius:8px">Locks when ${rs.map((r) => esc(r.id)).join(", ")} pass their tests.</div>` : ""}</div>`;
   }
   // A generated diagram of a flow's steps, so the flow itself can be reviewed and approved.
   // More than 4 steps run top to bottom: a long row would be shrunk past reading size.
@@ -441,6 +441,9 @@
     if (debt) return { key: `debt:${debt.id}`, kind: "Debt", code: debt.id, title: debt.title, status: debt.status, debt };
     return { key: `unknown:${x}`, kind: "Not in the knowledge", code: x, title: "A recipe cites this, but no rule, decision or debt item has this id.", status: "missing", unknown: true };
   };
+  const NO_PROOF = ["superseded", "constraint"];
+  // Proven = at least one recipe cites it and every recipe citing it is locked (what locks a rule).
+  const provenRule = (id) => { const rs = D.recipes.filter((r) => r.rules.some((x) => x === id || id.endsWith(`-${x}`))); return rs.length > 0 && rs.every((r) => r.status === "locked"); };
   const proofStatus = (r) => (!r.proofFound ? "file missing" : r.status === "locked" ? "proved" : "not proven");
   function traceGraph(flow) {
     const nodes = new Map(), edges = [], seen = new Set();
@@ -470,11 +473,13 @@
   // What the links don't cover. Rules count as cited if any recipe, in any flow, cites them.
   function traceGaps(g) {
     const citedAll = new Set(D.recipes.flatMap((r) => r.rules.map((x) => citeOf(x).key)));
-    const rows = allRows(), uncited = rows.filter((x) => !citedAll.has(`rule:${x.id}`));
+    // Superseded and constraint rules have nothing to prove: they're never a gap.
+    const rows = allRows().filter((x) => !NO_PROOF.includes(x.status)), uncited = rows.filter((x) => !citedAll.has(`rule:${x.id}`));
     const into = (k) => g.edges.filter(([, b]) => b === k).map(([a]) => g.nodes.get(a));
     const from = (k) => g.edges.filter(([a]) => a === k).map(([, b]) => g.nodes.get(b));
     const nodes = [...g.nodes.values()];
-    const unlocked = nodes.filter((n) => n.row && n.status !== "locked" && from(n.key).some((r) => r.status === "locked"));
+    const canLock = nodes.filter((n) => n.row && n.status === "confirmed" && provenRule(n.code));
+    const unconfirmed = nodes.filter((n) => n.row && n.status === "draft" && provenRule(n.code));
     const noProof = g.cols[1].filter((n) => !n.recipe.proof);
     const missing = g.cols[2].filter((n) => n.status === "file missing");
     const unknown = nodes.filter((n) => n.unknown);
@@ -482,8 +487,9 @@
     const ids = (xs, href) => xs.slice(0, 8).map((x) => `<a href="${href(x)}">${esc(x.code || x.id)}</a>`).join(", ") + (xs.length > 8 ? ` and ${xs.length - 8} more` : "");
     const inMap = (n) => `#trace/${enc(S.arg || "all")}/${enc(n.key)}`;
     return [
-      uncited.length && { title: `${uncited.length} of ${rows.length} rules aren't cited`, body: `No recipe cites them, so nothing proves them: ${ids(uncited, (x) => `#rules/${enc(x.id)}`)}.`, keys: [] },
-      unlocked.length && { title: `${unlocked.length} proven rule${unlocked.length === 1 ? " isn't" : "s aren't"} locked`, body: `A locked recipe cites ${unlocked.length === 1 ? "it" : "them"}, yet ${unlocked.length === 1 ? "it" : "they"} still say ${[...new Set(unlocked.map((n) => n.status))].join(" or ")}: ${ids(unlocked, inMap)}. Nothing locks a rule when its recipe locks.`, keys: unlocked.map((n) => n.key) },
+      uncited.length && { title: `${uncited.length} of ${rows.length} rules aren't cited`, body: `No recipe cites them, so nothing proves them: ${ids(uncited, (x) => `#rules/${enc(x.id)}`)}. A rule that was replaced, or is scope rather than behavior, can say <code>superseded</code> or <code>constraint</code> instead.`, keys: [] },
+      unconfirmed.length && { title: `${unconfirmed.length} proven rule${unconfirmed.length === 1 ? " waits" : "s wait"} for you`, body: `Their tests pass, so the code does what they say, but they're still draft: only you can say ${unconfirmed.length === 1 ? "it's" : "they're"} the rule you want. Approve ${unconfirmed.length === 1 ? "it" : "each"} here and ${unconfirmed.length === 1 ? "it locks" : "they lock"} at once: ${ids(unconfirmed, inMap)}.`, keys: unconfirmed.map((n) => n.key) },
+      canLock.length && { title: `${canLock.length} confirmed rule${canLock.length === 1 ? " is" : "s are"} ready to lock`, body: `Every recipe citing ${canLock.length === 1 ? "it" : "them"} is proven: ${ids(canLock, inMap)}. In the session: <code>! node .workstation/bin/lock-rules.mjs</code>`, keys: canLock.map((n) => n.key) },
       noProof.length && { title: `${noProof.length} recipe${noProof.length === 1 ? " has" : "s have"} no proof test`, body: ids(noProof, inMap), keys: noProof.map((n) => n.key) },
       missing.length && { title: `${missing.length} proof file${missing.length === 1 ? " is" : "s are"} missing`, body: `Named in a recipe, but not found in the project or any card's checkout: ${ids(missing, inMap)}.`, keys: missing.map((n) => n.key) },
       unknown.length && { title: `${unknown.length} citation${unknown.length === 1 ? "" : "s"} point${unknown.length === 1 ? "s" : ""} nowhere`, body: `Recipes cite ${ids(unknown, inMap)}, but no rule, decision or debt item has ${unknown.length === 1 ? "that id" : "those ids"}.`, keys: unknown.map((n) => n.key) },
@@ -539,10 +545,10 @@
     const gapKeys = new Set(gaps.flatMap((x) => x.keys));
     TRACE = { edges: g.edges, lit };
     const node = (n) => {
-      const proven = S.traceGaps && n.row && n.status !== "locked" && gapKeys.has(n.key);
+      const proven = S.traceGaps && n.row && ["draft", "confirmed"].includes(n.status) && gapKeys.has(n.key);
       const cls = ["tnode", lit && (lit.has(n.key) ? "lit" : "dim"), sel === n && "sel", (gapKeys.has(n.key) || n.unknown) && S.traceGaps && "gap", n.proof && "mono"].filter(Boolean).join(" ");
       return `<button type="button" class="${cls}" data-key="${esc(n.key)}" data-href="${sel === n ? `#trace/${enc(flow)}` : `#trace/${enc(flow)}/${enc(n.key)}`}" aria-pressed="${sel === n}" title="${esc(n.kind)}: ${esc(n.code)}">
-        <span class="trow"><span class="mono">${esc(n.key.startsWith("recipe:") ? n.code.replace(/^[^/]+\//, "") : n.code)}</span>${proven ? chip(`${n.status} · proven`, "t-warn") : statusChip(n.status)}</span>
+        <span class="trow"><span class="mono">${esc(n.key.startsWith("recipe:") ? n.code.replace(/^[^/]+\//, "") : n.code)}</span>${proven ? chip(n.status === "draft" ? "draft · proven" : "confirmed · can lock", "t-warn") : statusChip(n.status)}</span>
         <span class="tt">${esc(n.title)}</span></button>`;
     };
     const locked = g.cols[1].filter((n) => n.status === "locked").length;
