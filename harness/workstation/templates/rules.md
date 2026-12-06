@@ -11,7 +11,9 @@
 | R-<domain>-003 | Invoices are numbered per year | stakeholder: finance, 2026-11-20 | confirmed | billing/02-number |
 
 Source:  `code: <file>:<line> @<commit>` · `spec: <card or doc>` · `stakeholder: <who>, <date>`
-Status:  `draft` (written down, unverified) → `confirmed` (a human agreed) → `locked` (a test proves it)
+Status:  `draft` (written down, unverified) → `confirmed` (a human agreed) → `locked` (every recipe citing it is proven;
+         prove.mjs and lock-rules.mjs set it, never by hand)
+         `superseded` (replaced by another rule: say which) · `constraint` (scope or architecture: nothing to prove)
 
 ## Open questions
 Anything ambiguous goes to .workstation/knowledge/decisions/open/DEC-xxx.md, linked here.

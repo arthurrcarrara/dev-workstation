@@ -3,10 +3,11 @@
 //   node .workstation/bin/prove.mjs checkout/03a-card-declined [--expect-fail] [--card CARD-12 | --in <dir>]
 // The proof test is code: it lives in the project, on the feature branch. It runs in the
 // checkout of the active card's branch (or --card / --in). This is the only way to lock a recipe.
+// Locking a recipe also locks the confirmed rules it cites, once every recipe citing them is locked.
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { rootOrExit, readRecipe, recipePath, loadProject, currentRole, cardBranch, checkoutOf, ws, toolEnv } from "../hooks/lib.mjs";
+import { rootOrExit, readRecipe, recipePath, loadProject, currentRole, cardBranch, checkoutOf, ws, toolEnv, lockProvenRules } from "../hooks/lib.mjs";
 
 const args = process.argv.slice(2);
 const opt = (k) => (args.includes(k) ? args[args.indexOf(k) + 1] : undefined);
@@ -46,3 +47,4 @@ if (r.fm.status !== "locked") {
   spawnSync("node", [join(ws(root).dir, "bin", "gen-flows.mjs")], { cwd: root });
 }
 console.log(`${id}: proven and locked.`);
+for (const x of lockProvenRules(root, { only: r.fm.rules || [] })) console.log(`${x.id}: locked (proven by ${x.by.join(", ")}).`);
