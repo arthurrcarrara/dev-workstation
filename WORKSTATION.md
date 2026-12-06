@@ -106,7 +106,7 @@ Now the page is live: it updates within a second when the session writes a spec,
 |---|---|
 | **Approve plan** / **Request changes** | Logs `plan-approved` (or the change request) on the card and tells the session. |
 | **Send answer** to an open decision | The session records it (resolves the DEC, writes an ADR) and continues. |
-| **Approve / Request changes / Comment** on a spec, plan, doc, ADR, rule, recipe, diagram or debt item | Records your verdict in `.workstation/reviews/` and tells the session. Approving a draft rule marks it `confirmed`; approving a draft recipe runs `confirm-recipe` (it refuses if the recipe has no evidence or open decisions). |
+| **Approve / Request changes / Comment** on a spec, plan, doc, ADR, rule, recipe, diagram or debt item | Records your verdict in `.workstation/reviews/` and tells the session. Approving a draft rule marks it `confirmed` (and `locked` if its recipes are already proven); approving a draft recipe runs `confirm-recipe` (it refuses if the recipe has no evidence or open decisions). |
 | **Merge into stable** / **Discard**, **Reset the loop guard**, **Mark debt scheduled/paid** | Runs the workstation's own script directly. No tokens. |
 | **Message the session** | Free text to Claude. |
 
@@ -173,9 +173,16 @@ A card is done only when all its recipes and keeps are locked.
 - `spec: <card or doc>`
 - `stakeholder: <who>, <date>`
 
-Rules go `draft` → `confirmed` → `locked`. A rule is meant to lock once a recipe that cites it in
-`rules:` is proven, but nothing does that yet: `prove.mjs` locks the recipe only (see Known gaps).
-Cards and the `rule-extractor` role write them.
+Rules go `draft` → `confirmed` → `locked`:
+- **Confirmed** by you: approve it in the console.
+- **Locked** once it is confirmed and every recipe citing it in `rules:` is proven. `prove.mjs` locks the
+  rules a recipe cites when it locks that recipe; approving a draft rule whose recipes are already proven
+  locks it at once; `lock-rules.mjs` catches up any others (`--check` only lists them). "Proven by" is filled in.
+  A draft rule never locks on a passing test alone: the test shows the code does it, not that it's the rule you want.
+
+Two more statuses mark rules that no recipe needs to cite: `superseded` (another rule replaced it) and
+`constraint` (scope or architecture, not behavior a test can show). The trace map doesn't count them as gaps.
+Cards and the `rule-extractor` role write rules.
 
 ## Boundaries
 
@@ -239,6 +246,7 @@ When it trips, it stays tripped until a commit or your reset, but still lets the
 | `check-card.mjs <ID> [--intake\|--done]` | definition of ready / done |
 | `run-sensors.mjs [names]` | the project's checks, in the card's checkout |
 | `check-recipes.mjs [flow]` · `confirm-recipe.mjs <id> --by <who>` · `prove.mjs <id> [--expect-fail]` · `gen-flows.mjs` | recipes |
+| `lock-rules.mjs [--check]` | lock confirmed rules whose recipes are all proven |
 | `gen-console.mjs` · `serve.mjs [--port] [--open]` | the console page · the live, interactive console (yours to run) |
 | `card-log.mjs` · `card-report.mjs` | metrics |
 | `set-role.mjs` · `reset-guard.mjs` · `merge-knowledge.mjs <branch> [--discard]` | controls (the last two are yours) |
@@ -254,8 +262,6 @@ When it trips, it stays tripped until a commit or your reset, but still lets the
 - **Never add a Stop hook that always blocks.** It forces Claude to keep going: the exact loop the guard prevents. (`inbox.mjs` blocks a stop only to deliver new console messages, each once.)
 - **An idle session can't be woken by the console.** Console messages arrive when Claude finishes a step or with your next message.
 - **Diagrams:** only mermaid `sequenceDiagram` and `flowchart`/`graph` are drawn; other kinds show their source.
-- **Rules don't lock themselves.** A rule cited by a locked recipe keeps its `draft` or `confirmed`
-  status until someone changes it by hand.
 
 ## Developing the workstation
 

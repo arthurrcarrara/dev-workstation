@@ -214,6 +214,28 @@ expect("locked recipe can't be edited", 2, edit(rf, "- Points total is shown", "
 expect("explicit unlock (new card) is allowed", 0, edit(rf, "status: locked", "status: draft"));
 check("check-recipes verifies the proof exists in the card checkout", bin("check-recipes").status === 0);
 
+// Rules lock when they're confirmed and every recipe citing them is proven.
+{
+  const rules = W("knowledge", "rules", "loyalty.md"), inv = W("flows", "invoice-api", "01-create.recipe.md");
+  const rfSrc = readFileSync(rf, "utf8"), invSrc = readFileSync(inv, "utf8");
+  const row = (id, st) => `| ${id} | Rule ${id} | spec: CARD-1 | ${st} | — |`;
+  writeFileSync(rules, ["# Business rules: loyalty", "", "| ID | Rule | Source | Status | Proven by |", "|---|---|---|---|---|",
+    row("R-LOY-001", "confirmed"), row("R-LOY-002", "draft"), row("R-LOY-003", "confirmed"), row("R-LOY-004", "confirmed"), row("R-LOY-005", "confirmed"), row("R-LOY-006", "superseded"), ""].join("\n"));
+  writeFileSync(rf, rfSrc.replace("rules: []", "rules: [R-LOY-001, R-LOY-002, R-LOY-003]"));
+  writeFileSync(inv, invSrc.replace("rules: []", "rules: [R-LOY-003]"));
+  const status = () => Object.fromEntries(readFileSync(rules, "utf8").split("\n").filter((l) => l.startsWith("| R-")).map((l) => l.split("|").map((c) => c.trim())).map((c) => [c[1], [c[4], c[5]]]));
+  r = bin("lock-rules", ["--check"]);
+  check("lock-rules --check lists confirmed rules whose recipes are all proven, and changes nothing", r.status === 0 && /R-LOY-001: can be locked/.test(r.stdout) && !/R-LOY-00[2-6]/.test(r.stdout) && status()["R-LOY-001"][0] === "confirmed", r.stdout);
+  r = bin("lock-rules");
+  const st = status();
+  check("lock-rules locks them and records what proves them", st["R-LOY-001"].join(" ") === "locked header/01-render", JSON.stringify(st));
+  check("a draft rule doesn't lock on a passing test; a rule with an unproven recipe or no recipe doesn't either", st["R-LOY-002"][0] === "draft" && st["R-LOY-003"][0] === "confirmed" && st["R-LOY-004"][0] === "confirmed" && st["R-LOY-006"][0] === "superseded", JSON.stringify(st));
+  writeFileSync(rf, readFileSync(rf, "utf8").replace("rules: [R-LOY-001, R-LOY-002, R-LOY-003]", "rules: [R-LOY-001, 005]"));
+  r = bin("prove", ["header/01-render"]);
+  check("prove locks the confirmed rules the recipe cites (by full id or number)", r.status === 0 && /R-LOY-005: locked/.test(r.stdout) && status()["R-LOY-005"][0] === "locked" && status()["R-LOY-004"][0] === "confirmed", r.stdout + r.stderr);
+  writeFileSync(rf, rfSrc); writeFileSync(inv, invSrc); rmSync(rules);
+}
+
 // ---------- card checks ----------
 const spec = W("cards", "CARD-1", "spec.md");
 writeFileSync(spec, readFileSync(spec, "utf8").replace("- [ ] ...", "- [ ] Points shown in the header").replace("recipes: []", "recipes: [loyalty/01-points]").replace("keeps: []", "keeps: [header/01-render]"));
@@ -337,6 +359,18 @@ check("console escapes content", !con.includes("<script>alert") && con.split("</
   check("a waiting message can be withdrawn", (await post({ type: "cancel-inbox", id: pendingId })).status === 200 && !readFileSync(W("state", "inbox.jsonl"), "utf8").includes(pendingId));
   res = await post({ type: "approve-plan", card: "CARD-1" });
   check("approving the plan logs plan-approved for the card", res.status === 200 && /plan-approved/.test(readFileSync(W("cards", "CARD-1", "log.jsonl"), "utf8")));
+  { // approving a draft rule whose recipes are proven confirms and locks it; a constraint keeps its status
+    const rules = W("knowledge", "rules", "loyalty.md"), rfSrc = readFileSync(rf, "utf8");
+    writeFileSync(rules, ["| ID | Rule | Source | Status | Proven by |", "|---|---|---|---|---|", "| R-LOY-007 | Points show | spec: CARD-1 | draft | — |", "| R-LOY-008 | No new service | spec: CARD-1 | constraint | — |", ""].join("\n"));
+    writeFileSync(rf, rfSrc.replace(/^rules: .*$/m, "rules: [R-LOY-007]"));
+    res = await post({ type: "review", kind: "rule", id: "R-LOY-007", verdict: "approve", label: "rule R-LOY-007" });
+    const j = await res.json();
+    await post({ type: "review", kind: "rule", id: "R-LOY-008", verdict: "approve", label: "rule R-LOY-008" });
+    const txt = readFileSync(rules, "utf8");
+    check("approving a proven draft rule in the console confirms and locks it", res.status === 200 && /\| R-LOY-007 \| Points show \| spec: CARD-1 \| locked \| header\/01-render \|/.test(txt) && /locked/.test(j.note), txt + JSON.stringify(j));
+    check("approving a constraint rule records it but keeps its status", /\| R-LOY-008 .*\| constraint \|/.test(txt), txt);
+    writeFileSync(rf, rfSrc); rmSync(rules);
+  }
   srv.kill();
   check("the installer adds the inbox hook for Stop and UserPromptSubmit", (() => { const hk = JSON.parse(readFileSync(join(P, ".claude", "settings.local.json"), "utf8")).hooks; return /inbox\.mjs/.test(JSON.stringify(hk.Stop)) && /inbox\.mjs/.test(JSON.stringify(hk.UserPromptSubmit)); })());
   expect("agents can't start the console server", 2, bash("node .workstation/bin/serve.mjs --port 5000"));
