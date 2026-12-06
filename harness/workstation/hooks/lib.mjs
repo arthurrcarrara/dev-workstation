@@ -374,6 +374,14 @@ export function mergeKnowledge(root, branch) {
   const d = ws(root).dir;
   if (!git(d, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`)) return { ok: false, msg: `no knowledge branch '${branch}'` };
   if (git(d, "status", "--porcelain")) return { ok: false, msg: "the knowledge repo has uncommitted changes" };
+  const start = git(d, "symbolic-ref", "--quiet", "--short", "HEAD");
+  const r = mergeIntoMain(root, branch);
+  // Leave the knowledge repo where it was (e.g. a paused card's branch), never stranded on main.
+  if (r.ok && start && start !== "main" && start !== branch) kgit(root, "switch", "-q", start);
+  return r;
+}
+
+function mergeIntoMain(root, branch) {
   const sw = kgit(root, "switch", "-q", "main");
   if (sw.status !== 0) return { ok: false, msg: `couldn't switch to main: ${sw.stderr.trim()}` };
   const m = kgit(root, "merge", "--no-ff", "-q", "-m", `Knowledge from ${branch}`, branch);
@@ -383,6 +391,42 @@ export function mergeKnowledge(root, branch) {
     return { ok: false, msg: `merge conflict; left on ${branch}. Merge it by hand: node .workstation/bin/merge-knowledge.mjs ${branch}` };
   }
   return { ok: true, msg: `knowledge from ${branch} merged into stable (main)` };
+}
+
+// The knowledge branch that holds a card: the branch whose cards/<id>/spec.md names it.
+export function cardKnowledgeBranch(root, id) {
+  const d = ws(root).dir;
+  for (const b of (git(d, "for-each-ref", "refs/heads", "--format=%(refname:short)") || "").split("\n").filter(Boolean)) {
+    const spec = git(d, "show", `${b}:cards/${id}/spec.md`) || "";
+    const named = (spec.match(/^branch:\s*["']?([^"'\n]+?)["']?\s*$/m) || [])[1];
+    if (named === b) return b;
+  }
+  return null;
+}
+
+// Put the knowledge repo on a card's branch and bring in current stable knowledge (main → card
+// branch; never the other way). Called when a card is entered or resumed, and before a card logs,
+// so a card never writes into another branch's working tree.
+export function enterCardKnowledge(root, id) {
+  const d = ws(root).dir;
+  const b = cardKnowledgeBranch(root, id);
+  if (!b) return { ok: true, msg: null };
+  const on = git(d, "symbolic-ref", "--quiet", "--short", "HEAD");
+  const notes = [];
+  if (on !== b) {
+    if (git(d, "status", "--porcelain")) return { ok: false, msg: `The knowledge repo is on '${on}' with uncommitted changes, so it can't switch to ${id}'s branch '${b}'. Run: node .workstation/bin/doctor.mjs` };
+    const sw = kgit(root, "switch", "-q", b);
+    if (sw.status !== 0) return { ok: false, msg: `Couldn't switch the knowledge repo to '${b}': ${sw.stderr.trim()}` };
+    notes.push(`knowledge repo switched to ${b}`);
+  }
+  if (Number(git(d, "rev-list", "--count", `${b}..main`) || 0) > 0 && !git(d, "status", "--porcelain")) {
+    const m = kgit(root, "merge", "--no-edit", "-q", "main");
+    if (m.status !== 0) {
+      kgit(root, "merge", "--abort");
+      notes.push(`stable knowledge conflicts with ${b}; left as it was (the card can carry on; resolve when convenient)`);
+    } else notes.push(`stable knowledge brought into ${b}`);
+  }
+  return { ok: true, msg: notes.join("; ") || null };
 }
 
 // Has the code on `branch` shipped? Read-only: asks GitHub (gh pr list, allowed for agents), and

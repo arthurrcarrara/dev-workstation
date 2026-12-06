@@ -471,6 +471,45 @@ writeFileSync(specPath, spec1);
   bin("set-role", ["session"]);
 }
 
+// ---------- a paused card keeps its knowledge branch while another card ships ----------
+{
+  const ghState = join(tmp, "gh.json");
+  const kOn = () => git(["symbolic-ref", "--short", "HEAD"], W()).stdout.trim();
+  const start = (branch) => {
+    git(["branch", branch, "v1.4.0"]);
+    const r = bin("start-card", ["--branch", branch, "--type", "maintain", "--title", branch]);
+    if (r.status !== 0) console.log("start-card failed:", r.stdout, r.stderr);
+    return (r.stdout.match(/Card (\S+) started/) || [])[1];
+  };
+  const x = start("feature/pause-x");
+  bin("card-log", [x, "stage", "name=build"]);
+  bin("set-role", ["session"]); // X paused
+  const y = start("feature/ship-y");
+  writeFileSync(W("knowledge", "rules", `${y}.md`), `# ${y}\n`);
+  bin("card-log", [y, "done"]);
+  bin("set-role", ["session"]);
+  git(["switch", "-q", "feature/pause-x"], W()); // the human went back to X's work
+  writeFileSync(ghState, JSON.stringify([{ state: "MERGED" }]));
+  const ss = spawnSync("node", [W("hooks", "session-start.mjs")], { input: JSON.stringify({ hook_event_name: "SessionStart", cwd: P }), env: { ...process.env, CLAUDE_PROJECT_DIR: P }, encoding: "utf8" });
+  rmSync(ghState, { force: true });
+  check("syncing a shipped card leaves the knowledge repo on the paused card's branch, not main", ss.status === 0 && kOn() === "feature/pause-x" && git(["ls-tree", "-r", "--name-only", "main"], W()).stdout.includes(`rules/${y}.md`), kOn() + ss.stdout);
+  git(["switch", "-q", "main"], W()); // whatever left it on main
+  r = bin("card-log", [x, "stage", "name=build"]);
+  check("a card's log never lands on another branch: card-log moves to the card's branch first", r.status === 0 && kOn() === "feature/pause-x" && git(["status", "--porcelain"], W()).stdout.trim() === "" && (git(["show", `feature/pause-x:cards/${x}/log.jsonl`], W()).stdout.match(/"stage"/g) || []).length >= 2, r.stdout + r.stderr);
+  git(["switch", "-q", "main"], W());
+  r = bin("set-role", ["card", x]);
+  check("resuming a card puts the knowledge repo on its branch and brings stable knowledge in", r.status === 0 && kOn() === "feature/pause-x" && existsSync(W("knowledge", "rules", `${y}.md`)), r.stdout + r.stderr);
+  expect("agents may run the doctor", 0, bash("node .workstation/bin/doctor.mjs --check"));
+  check("doctor: all good", /Knowledge repo OK/.test(bin("doctor").stdout));
+  bin("set-role", ["session"]);
+  git(["switch", "-q", "main"], W());
+  writeFileSync(W("INDEX.md"), readFileSync(W("INDEX.md"), "utf8") + "\n<!-- regenerated -->\n");
+  r = bin("doctor");
+  check("doctor commits workstation files left uncommitted", /Committed workstation files/.test(r.stdout) && git(["status", "--porcelain"], W()).stdout.trim() === "", r.stdout + r.stderr);
+  bin("card-log", [x, "aborted", "reason=test"]);
+  bin("set-role", ["session"]);
+}
+
 check("project still has nothing visible to git", git(["status", "--porcelain"]).stdout.trim() === "", git(["status", "--porcelain"]).stdout);
 const _m = spawnSync("node", [W("hooks", "boundary-guard.mjs")], { input: JSON.stringify({ session_id: "x", cwd: P, tool_name: "Edit", tool_input: { file_path: W("knowledge", "brief.md"), old_string: "a", new_string: "b" } }), env: { ...process.env, CLAUDE_PROJECT_DIR: P }, encoding: "utf8" });
 check("a session editing shared knowledge is told to do it in a card, not to ask for a role", _m.status === 2 && /ride on a card/.test(_m.stderr + _m.stdout), _m.stderr + _m.stdout);

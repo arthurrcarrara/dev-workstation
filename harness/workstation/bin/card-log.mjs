@@ -11,7 +11,7 @@
 //               "always" merges every card, false leaves merging to the human
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { rootOrExit, ws, logCardEvent, loadPolicy, cardSpec, knowledgeSettings, commitKnowledge, mergeKnowledge } from "../hooks/lib.mjs";
+import { rootOrExit, ws, logCardEvent, loadPolicy, cardSpec, knowledgeSettings, commitKnowledge, mergeKnowledge, enterCardKnowledge } from "../hooks/lib.mjs";
 
 const EVENTS = ["stage", "plan-approved", "human-intervention", "task-done", "sensor-fail", "review", "decision-opened", "debt-created", "done", "aborted"];
 const SAVE_ON = ["stage", "plan-approved", "done", "aborted"];
@@ -20,6 +20,11 @@ const root = rootOrExit();
 if (!id || !EVENTS.includes(event)) {
   console.error(`Usage: card-log.mjs <CARD-ID> <${EVENTS.join("|")}> [key=value ...]`);
   process.exit(1);
+}
+{ // Log into the card's own knowledge branch, whatever left the repo elsewhere.
+  const e = enterCardKnowledge(root, id);
+  if (!e.ok) { console.error(e.msg); process.exit(1); }
+  if (e.msg) console.log(e.msg + ".");
 }
 if (!existsSync(join(ws(root).cards, id))) {
   console.error(`Card ${id} does not exist.`);

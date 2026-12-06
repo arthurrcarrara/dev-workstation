@@ -121,6 +121,9 @@ Log `stage name=close`.
 
 ## If something goes wrong
 
+- **The knowledge repo (`.workstation/`) is on the wrong branch, has stray uncommitted files, or blocks a script:** run `node .workstation/bin/doctor.mjs` first. It commits workstation files, moves a card's stray changes to that card's branch, and puts the repo on the active card's branch with stable knowledge merged in. Never hand the human raw `git -C .workstation …` commands; if the doctor can't fix it, tell them what it reported.
+- **Resuming a paused card:** `set-role.mjs card <ID>` puts the knowledge repo back on the card's branch and brings in what other cards shipped meanwhile. Don't merge or switch knowledge branches by hand.
+
 - **A locked recipe seems wrong:** never edit it to make code pass. If the behavior really must change, tell the human; unlocking (status back to draft) is a deliberate decision, and modernize cards can't do it at all.
 - **Loop guard trips:** stop immediately. Write a DEC describing what you tried and what failed, then ask the human. Only a human may reset the guard.
 - **Human says stop:** log `aborted reason=...`, `set-role.mjs session`, and summarize where the card stands so it can be resumed.

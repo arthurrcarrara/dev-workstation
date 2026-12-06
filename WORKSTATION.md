@@ -241,6 +241,7 @@ When it trips, the agent records what it tried in a DEC and asks you. After you'
 | `gen-console.mjs` · `serve.mjs [--port] [--open]` | the console page · the live, interactive console (yours to run) |
 | `card-log.mjs` · `card-report.mjs` | metrics |
 | `set-role.mjs` · `reset-guard.mjs` · `merge-knowledge.mjs <branch> [--discard]` | controls (the last two are yours) |
+| `doctor.mjs [--check]` | checks and repairs the knowledge repo: commits workstation files, moves a card's stray changes to its branch, puts the repo on the active card's branch with stable knowledge in. Safe for agents |
 | `sync-knowledge.mjs [--quiet]` | merges finished cards' knowledge once their code has shipped (also runs at session start and in `start-card.mjs`) |
 | `gen-index.mjs [--check]` · `new-card.mjs` | internals |
 

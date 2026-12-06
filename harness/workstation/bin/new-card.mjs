@@ -4,7 +4,7 @@
 // Without an id, the next free CARD-<n> is used. Prints the id.
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { rootOrExit, ws, loadProject, logCardEvent } from "../hooks/lib.mjs";
+import { rootOrExit, ws, loadProject, logCardEvent, git } from "../hooks/lib.mjs";
 
 const args = process.argv.slice(2);
 const opt = (k) => (args.includes(k) ? args[args.indexOf(k) + 1] : undefined);
@@ -16,7 +16,10 @@ const branch = opt("--branch");
 const title = opt("--title") || "<title>";
 
 const nextId = () => {
+  // Cards live on their own knowledge branches, so count every branch, not just this checkout.
   const n = existsSync(w.cards) ? readdirSync(w.cards).map((d) => Number(d.match(/^CARD-(\d+)$/)?.[1] || 0)) : [];
+  const refs = (git(w.dir, "for-each-ref", "refs/heads", "--format=%(refname:short)") || "").split("\n").filter(Boolean);
+  for (const b of refs) for (const f of (git(w.dir, "ls-tree", "--name-only", `${b}:cards`) || "").split("\n")) n.push(Number(f.match(/^CARD-(\d+)$/)?.[1] || 0));
   return `CARD-${Math.max(0, ...n) + 1}`;
 };
 const id = args[0] && !args[0].startsWith("--") ? args[0] : nextId();
