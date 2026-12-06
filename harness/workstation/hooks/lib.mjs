@@ -150,8 +150,10 @@ export function roleAllowed(allowed, role, id) {
 
 // ---------- cards ----------
 export function readFrontMatter(file) {
-  if (!existsSync(file)) return null;
-  const m = readFileSync(file, "utf8").match(/^---\n([\s\S]*?)\n---/);
+  return existsSync(file) ? parseFrontMatter(readFileSync(file, "utf8")) : null;
+}
+export function parseFrontMatter(text) {
+  const m = (text || "").match(/^---\n([\s\S]*?)\n---/);
   if (!m) return {};
   const out = {};
   for (const line of m[1].split("\n")) {
@@ -170,8 +172,10 @@ export const cardBranch = (root, id) => cardSpec(root, id)?.branch || null;
 
 export function readClaims(root, cardId) {
   const f = join(ws(root).cards, cardId, "claims.md");
-  if (!existsSync(f)) return null;
-  const block = readFileSync(f, "utf8").match(/```claims\n([\s\S]*?)```/);
+  return existsSync(f) ? parseClaims(readFileSync(f, "utf8")) : null;
+}
+export function parseClaims(text) {
+  const block = (text || "").match(/```claims\n([\s\S]*?)```/);
   if (!block) return [];
   return block[1].split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
 }

@@ -20,7 +20,7 @@ const rows = ids.map((id) => {
   return {
     id,
     type: readFrontMatter(join(cardsDir, id, "spec.md"))?.type ?? "?",
-    status: done ? "done" : count("aborted") ? "aborted" : "open",
+    status: ((e) => (e && e.event !== "stage" ? e.event : "open"))([...ev].reverse().find((x) => ["stage", "done", "aborted"].includes(x.event))),
     hours,
     reviewRounds: reviews.length,
     firstReviewClean: reviews.length ? (reviews[0].mustFix ?? 0) === 0 : null,

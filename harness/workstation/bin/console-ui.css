@@ -63,14 +63,30 @@ ul.plain li.kvrow{display:flex;justify-content:space-between;gap:12px}
 .stepper li{border-top:4px solid var(--line);padding-top:6px;color:var(--muted2)}.stepper li.done{border-color:var(--fg);color:var(--fg2)}.stepper li.now{border-color:var(--accent);color:var(--accent-fg);font-weight:700}
 .bars{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;margin-top:12px}.bars span{height:6px;border-radius:3px;background:var(--line)}.bars span.done{background:var(--fg)}.bars span.now{background:var(--accent)}
 /* board */
-.filters{display:flex;flex-wrap:wrap;gap:6px}
+.filters{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
 .pill{font:inherit;font-size:13px;padding:6px 12px;min-height:36px;border-radius:999px;border:1px solid var(--line2);background:var(--surface);color:var(--fg2);cursor:pointer}
 .pill[aria-pressed="true"]{background:var(--fg);color:var(--bg);border-color:var(--fg);font-weight:600}
-.lanes{display:grid;grid-template-columns:repeat(7,minmax(150px,1fr));gap:10px;min-width:1100px}
+.lanes{display:grid;grid-template-columns:repeat(7,minmax(176px,1fr));gap:10px;min-width:1290px}
+main.wide{max-width:1640px}
 .lane{background:var(--lane);border-radius:10px;padding:10px;min-height:360px;display:flex;flex-direction:column;gap:8px}
 .lane h2{margin:2px 4px 4px;font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
-a.kcard{display:flex;flex-direction:column;gap:8px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px;text-decoration:none;color:var(--fg)}
-a.kcard.active{border:2px solid var(--accent)}a.kcard:hover{border-color:var(--accent)}
+.kcard{display:flex;flex-direction:column;gap:10px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px;color:var(--fg)}
+.kcard.active{border:2px solid var(--accent)}.kcard:hover{border-color:var(--accent)}
+.kcard a.ttl{color:var(--fg);text-decoration:none}.kcard a.ttl:hover{text-decoration:underline}
+.kcard .prog{display:flex;flex-direction:column;gap:4px}
+.kcard .pbar{height:6px;border-radius:999px;background:var(--code);overflow:hidden}.kcard .pbar span{display:block;height:100%;border-radius:999px;background:var(--accent)}.kcard .pbar span.full{background:#16A34A}
+.kcard .sig{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--fg2)}.kcard .sig .warn{color:var(--warn-fg);font-weight:600}.kcard .sig .bad{color:var(--bad-fg);font-weight:600}
+.kcard .kact{display:flex;flex-wrap:wrap;gap:6px}
+.kcard .src .chip{white-space:normal}
+.kcard .src{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding-top:8px;border-top:1px solid var(--code);font-size:11px;color:var(--muted);overflow-wrap:anywhere}
+.summary .stat{display:flex;flex-direction:column;gap:4px;padding:16px}.summary .stat b{font-size:20px}.summary .stat>span:not(.label){font-size:13px;color:var(--muted)}
+.summary .stat.attn{background:var(--warn-bg);border-color:#FCD34D}.summary .stat.attn .label,.summary .stat.attn a{color:var(--warn-fg)}.summary .stat a{font-size:13px;font-weight:600}
+.pill.needs{background:var(--warn-bg);color:var(--warn-fg);border-color:#F59E0B;font-weight:600}
+.pick{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}.pick select{font:inherit;font-size:13px;min-height:36px;padding:0 10px;border:1px solid var(--line2);border-radius:8px;background:var(--surface);color:var(--fg)}
+.aborted{display:flex;flex-direction:column;gap:8px}
+a.abrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;background:var(--surface);border:1px dashed var(--line2);border-radius:10px;padding:12px 14px;color:var(--fg2);text-decoration:none}
+a.abrow:hover{border-color:var(--accent)}a.abrow b{flex:1 1 320px;min-width:0;font-size:14px}a.abrow .why{font-size:12px;color:var(--muted)}a.abrow .mono{font-size:12px}
+.hk li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-top:1px solid var(--line);font-size:13px}.hk li:first-child{border-top:0}
 .kcard .row{display:flex;justify-content:space-between;gap:6px;font-size:12px;color:var(--muted2)}.kcard .ttl{font-size:14px;font-weight:600;line-height:1.35}
 .kcard .note{font-size:12px;border-radius:6px;padding:4px 8px}
 /* subtabs */

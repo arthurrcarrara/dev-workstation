@@ -12,7 +12,7 @@ import { join, dirname, basename } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
-  rootOrExit, ws, loadPolicy, loadProject, currentRole, readFrontMatter, readClaims, git,
+  rootOrExit, ws, loadPolicy, loadProject, currentRole, parseFrontMatter, parseClaims, git,
   listRecipes, readRecipe, checkoutOf, knowledgeSettings, toolEnv, readReviews, readInbox,
 } from "../hooks/lib.mjs";
 
@@ -82,30 +82,69 @@ const kPending = (b) => Number(git(w.dir, "rev-list", "--count", `main..${b}`) |
 const version = (() => { try { return JSON.parse(read(join(w.dir, "bin", "VERSION.json")) || "{}"); } catch { return {}; } })();
 const STAGES = ["intake", "explore", "plan", "build", "review", "close", "done"];
 
-// ---------- cards ----------
+// ---------- cards: from every knowledge branch ----------
+// The checked-out knowledge branch is read from disk (it may hold unsaved work). Cards that live
+// only on other branches are read with `git show`, so nothing is checked out. A card found on
+// several branches is read from its own branch (spec `branch:`), else from stable (main).
 const asList = (v) => (Array.isArray(v) ? v : v && !String(v).startsWith("<") ? [v] : []);
-const cards = list(w.cards, "").filter((d) => existsSync(join(w.cards, d, "spec.md"))).map((id) => {
+const kRefs = (git(w.dir, "for-each-ref", "refs/heads", "--format=%(refname:short)") || "").split("\n").filter(Boolean);
+const showK = (ref, path) => { const r = spawnSync("git", ["-C", w.dir, "show", `${ref}:${path}`], { encoding: "utf8" }); return r.status === 0 ? r.stdout : null; };
+const idsOn = (ref) => (git(w.dir, "ls-tree", "--name-only", `${ref}:cards`) || "").split("\n").filter((id) => id && !id.startsWith(".") && showK(ref, `cards/${id}/spec.md`) !== null);
+const inStable = new Set(kExists("main") ? idsOn("main") : []);
+const sources = new Map(); // card id -> { ref, disk }
+for (const id of list(w.cards, "").filter((d) => existsSync(join(w.cards, d, "spec.md")))) sources.set(id, { ref: kBranch, disk: true });
+const elsewhere = new Map();
+for (const ref of kRefs.filter((r) => r !== kBranch)) for (const id of idsOn(ref)) if (!sources.has(id)) elsewhere.set(id, [...(elsewhere.get(id) || []), ref]);
+for (const [id, refs] of elsewhere) {
+  const own = refs.find((r) => parseFrontMatter(showK(r, `cards/${id}/spec.md`)).branch === r);
+  sources.set(id, { ref: own || (refs.includes("main") ? "main" : refs[0]), disk: false });
+}
+const sourceLabel = (id, src, branch) =>
+  branch && src.ref === branch ? "its knowledge branch" : src.ref === "main" || inStable.has(id) ? "stable knowledge" : `knowledge branch ${src.ref}`;
+const LOOP_GAP = 10 * 60e3; // trips closer than this belong to one stop (the guard logs every blocked call)
+const loopStops = (log) => {
+  const stops = [];
+  for (const e of log.filter((x) => x.event === "loop-trip")) {
+    const last = stops[stops.length - 1];
+    if (last && Date.parse(e.at) - Date.parse(last.until) < LOOP_GAP) { last.until = e.at; last.calls++; }
+    else stops.push({ at: e.at, until: e.at, calls: 1, detail: e.detail });
+  }
+  return stops;
+};
+const cards = [...sources.keys()].sort((a, b) => (Number(a.match(/\d+$/)?.[0]) || 0) - (Number(b.match(/\d+$/)?.[0]) || 0) || a.localeCompare(b)).map((id) => {
+  const src = sources.get(id);
   const dir = join(w.cards, id);
-  const fm = readFrontMatter(join(dir, "spec.md")) || {};
-  const log = (read(join(dir, "log.jsonl")) || "").trim().split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
-  const lastStage = [...log].reverse().find((e) => e.event === "stage")?.name;
-  const status = log.some((e) => e.event === "done") ? "done" : log.some((e) => e.event === "aborted") ? "aborted" : STAGES.includes(lastStage) ? lastStage : "intake";
-  const tasks = (read(join(dir, "tasks.md")) || "").split("\n").filter((l) => /^\|\s*\d+\s*\|/.test(l)).map((l) => l.split("|").slice(1, -1).map((c) => c.trim()));
-  const phases = [...(read(join(dir, "plan.md")) || "").matchAll(/^- ([\w-]+):\s*(.*)$/gm)].map((m) => ({ id: m[1], text: m[2] })).filter((p) => profile.phases.some((x) => x.id === p.id));
+  const rd = (name) => (src.disk ? read(join(dir, name)) : showK(src.ref, `cards/${id}/${name}`));
+  const fm = parseFrontMatter(rd("spec.md")) || {};
+  const log = (rd("log.jsonl") || "").trim().split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+  // The latest of stage / done / aborted wins: an aborted card can be picked up again.
+  const last = [...log].reverse().find((e) => ["stage", "done", "aborted"].includes(e.event));
+  const status = !last ? "intake" : last.event !== "stage" ? last.event : STAGES.includes(last.name) ? last.name : "intake";
+  const tasks = (rd("tasks.md") || "").split("\n").filter((l) => /^\|\s*\d+\s*\|/.test(l)).map((l) => l.split("|").slice(1, -1).map((c) => c.trim()));
+  const phases = [...(rd("plan.md") || "").matchAll(/^- ([\w-]+):\s*(.*)$/gm)].map((m) => ({ id: m[1], text: m[2] })).filter((p) => profile.phases.some((x) => x.id === p.id));
   const branch = fm.branch && !fm.branch.startsWith("<") ? fm.branch : null;
   const lastLoop = log.map((e) => e.event).lastIndexOf("loop-trip");
   return {
     id, status, branch, type: fm.type && !fm.type.includes("|") ? fm.type : "?",
-    title: titleOf(read(join(dir, "spec.md")), id).replace(/^CARD-\d+:\s*/, ""),
+    title: titleOf(rd("spec.md"), id).replace(/^CARD-\d+:\s*/, ""),
     checkout: branch ? checkoutOf(root, branch) : null,
-    claims: (readClaims(root, id) || []).filter((g) => !g.includes("<")),
+    claims: parseClaims(rd("claims.md")).filter((g) => !g.includes("<")),
     tasks, phases, log,
     recipes: asList(fm.recipes), keeps: asList(fm.keeps), decisions: asList(fm.decisions),
     planApproved: log.some((e) => e.event === "plan-approved"),
     loopTrip: lastLoop >= 0 && lastLoop === log.length - 1 ? log[lastLoop] : null,
     lastReview: [...log].reverse().find((e) => e.event === "review") || null,
-    docs: Object.fromEntries(["spec", "plan", "tasks", "doc-changes", "pr"].map((n) => [n, md(read(join(dir, `${n}.md`)))]).filter(([, v]) => v)),
-    prText: read(join(dir, "pr.md")),
+    // what the board shows on each tile, so you don't have to open the card
+    source: { ref: src.ref, label: sourceLabel(id, src, branch) },
+    reviewRounds: log.filter((e) => e.event === "review").length,
+    mustFix: log.filter((e) => e.event === "review").reduce((n, e) => n + (Number(e.mustFix) || 0), 0),
+    firstReviewClean: ((r) => (r ? (Number(r.mustFix) || 0) === 0 : null))(log.find((e) => e.event === "review")),
+    hours: ((a, b) => (a && b ? Math.round(((Date.parse(b.at) - Date.parse(a.at)) / 36e5) * 10) / 10 : null))(log.find((e) => e.event === "stage" || e.event === "created"), log.find((e) => e.event === "done")),
+    loopStops: loopStops(log),
+    debtCreated: log.filter((e) => e.event === "debt-created").length,
+    abortReason: [...log].reverse().find((e) => e.event === "aborted")?.reason || null,
+    docs: Object.fromEntries(["spec", "plan", "tasks", "doc-changes", "pr"].map((n) => [n, md(rd(`${n}.md`))]).filter(([, v]) => v)),
+    prText: rd("pr.md"),
   };
 });
 const active = cards.find((c) => c.id === activeId) || null;
@@ -131,7 +170,8 @@ const openDecs = list(join(K, "decisions", "open")).map((f) => {
   const section = (name) => (text.match(new RegExp(`^## ${name}\\s*\\n([\\s\\S]*?)(?=^## |(?![\\s\\S]))`, "m"))?.[1] || "").trim();
   const options = [...section("Options").matchAll(/^\s*(?:\d+\.|[-*])\s*\*\*([A-Z0-9]+)[:.]?\*\*:?\s*(.+)$/gm)].map((m) => ({ key: m[1], text: m[2].trim() })).filter((o) => !/^\.\.\./.test(o.text));
   const question = section("Question").split("\n\n")[0].replace(/\n/g, " ").trim();
-  return { id, file: f, title: titleOf(text, f).replace(/^DEC-\d+:\s*/, ""), raisedBy: field(text, "Raised by"), options, question: /^What needs deciding/.test(question) ? "" : question, blocks: cards.filter((c) => c.decisions.includes(id) && c.status !== "done").map((c) => c.id), html: body(text) };
+  const status = field(text, "Status") || "open";
+  return { id, file: f, status, stale: /^(closed|resolved|answered|accepted)\b/i.test(status), title: titleOf(text, f).replace(/^DEC-\d+:\s*/, ""), raisedBy: field(text, "Raised by"), options, question: /^What needs deciding/.test(question) ? "" : question, blocks: cards.filter((c) => c.decisions.includes(id) && c.status !== "done").map((c) => c.id), html: body(text) };
 });
 const debt = list(join(K, "debt")).map((f) => {
   const text = read(join(K, "debt", f));
@@ -217,7 +257,14 @@ for (const c of cards.filter((c) => c.type === "discover" && c.status === "done"
   const at = [...c.log].reverse().find((e) => e.event === "done")?.at;
   if (at && Date.parse(at) > dayAgo) steps.push({ tone: "ok", tag: "Done", title: `${c.id} (discover) finished and its knowledge merged into stable${knowledgeSettings(policy).autoMerge ? " automatically" : ""}.`, card: c.id, actions: [] });
 }
-for (const d of openDecs) steps.push({ tone: "attention", tag: "Open decision", title: d.title, sub: `${d.id}${d.blocks.length ? ` · blocks ${d.blocks.join(", ")}` : ""}`, decision: d.id, actions: [] });
+for (const d of openDecs.filter((x) => !x.stale)) steps.push({ tone: "attention", tag: "Open decision", title: d.title, sub: `${d.id}${d.blocks.length ? ` · blocks ${d.blocks.join(", ")}` : ""}`, decision: d.id, actions: [] });
+
+// ---------- housekeeping: records that disagree with themselves ----------
+const housekeeping = openDecs.filter((d) => d.stale).map((d) => ({
+  kind: "stale-decision", id: d.id,
+  text: `${d.id} says "${d.status.split(/[.(]/)[0].trim()}" but is still in decisions/open/.`,
+  message: `${d.id} is ${d.status.split(/[\s(]/)[0].toLowerCase()}: move it out of knowledge/decisions/open/ (write an ADR if the answer is a lasting decision).`,
+}));
 
 // ---------- health and recent activity ----------
 const lastTrip = cards.flatMap((c) => c.log.filter((e) => e.event === "loop-trip").map((e) => ({ ...e, card: c.id }))).sort((a, b) => b.at.localeCompare(a.at))[0];
@@ -243,7 +290,8 @@ const settings = {
 const data = {
   project: basename(root), root, generatedAt: new Date().toISOString(), role, activeId, kBranch, version,
   stages: STAGES.slice(0, 6), steps, health, recent,
-  cards: cards.map(({ prText, ...c }) => c), recipes, rules, adrs, openDecs, debt, docs, changes, metrics, settings,
+  cards: cards.map(({ prText, ...c }) => c), recipes, rules, adrs, openDecs, debt, docs, changes, metrics, settings, housekeeping,
+  knowledgeBranches: kRefs,
   reviews: readReviews(root), inbox: readInbox(root).slice(-30), serve: process.env.WS_SERVE === "1",
 };
 if (args.includes("--json")) { writeSync(1, JSON.stringify(data)); process.exit(0); } // sync: a pipe would be cut off by exit

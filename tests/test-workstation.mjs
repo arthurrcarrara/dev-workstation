@@ -510,6 +510,47 @@ writeFileSync(specPath, spec1);
   bin("set-role", ["session"]);
 }
 
+// ---------- board: every card on every knowledge branch ----------
+{
+  const board = () => JSON.parse(bin("gen-console", ["--json"]).stdout || "{}");
+  const spec = (id, branch) => `---\ntype: new\nbranch: ${branch}\nrecipes: []\nkeeps: []\ndecisions: []\n---\n# ${id}: ${id} title\n`;
+  const at = (min) => new Date(Date.UTC(2026, 0, 5, 10, min)).toISOString();
+  const logOf = (events) => events.map((e) => JSON.stringify(e)).join("\n") + "\n";
+  // A card that exists only on another knowledge branch, committed there through a temporary worktree.
+  const kwt = join(tmp, "knowledge-elsewhere");
+  git(["worktree", "add", "-q", "-b", "feature/elsewhere", kwt, git(["branch", "--show-current"], W()).stdout.trim()], W());
+  mkdirSync(join(kwt, "cards", "CARD-90"), { recursive: true });
+  writeFileSync(join(kwt, "cards", "CARD-90", "spec.md"), spec("CARD-90", "feature/elsewhere"));
+  writeFileSync(join(kwt, "cards", "CARD-90", "log.jsonl"), logOf([
+    { at: at(0), event: "stage", name: "build" },
+    { at: at(1), event: "loop-trip", detail: "used 401 tool calls" }, { at: at(2), event: "loop-trip", detail: "used 402 tool calls" }, { at: at(3), event: "loop-trip", detail: "used 403 tool calls" },
+    { at: at(40), event: "loop-trip", detail: "edited x.py 41 times" },
+    { at: at(50), event: "review", mustFix: 2, round: 1 },
+  ]));
+  git(["add", "-A"], kwt);
+  git(["commit", "-q", "-m", "CARD-90 elsewhere"], kwt);
+  git(["worktree", "remove", "--force", kwt], W());
+  let d = board();
+  const c90 = (d.cards || []).find((c) => c.id === "CARD-90");
+  check("the board reads a card that lives only on another knowledge branch, without checking it out", !!c90 && c90.source.ref === "feature/elsewhere" && c90.source.label === "its knowledge branch" && git(["branch", "--show-current"], W()).stdout.trim() !== "feature/elsewhere", JSON.stringify(c90 && c90.source));
+  check("loop trips minutes apart are one stop; a later trip is another", JSON.stringify((c90 || {}).loopStops?.map((s) => s.calls)) === "[3,1]", JSON.stringify(c90 && c90.loopStops));
+  check("tiles carry review rounds and must-fix", c90 && c90.reviewRounds === 1 && c90.mustFix === 2 && c90.firstReviewClean === false);
+  check("the board lists every knowledge branch", (d.knowledgeBranches || []).includes("feature/elsewhere") && (d.knowledgeBranches || []).includes("main"));
+
+  // An aborted card that was picked up again is not aborted.
+  mkdirSync(W("cards", "CARD-91"), { recursive: true });
+  writeFileSync(W("cards", "CARD-91", "spec.md"), spec("CARD-91", "feature/resumed"));
+  writeFileSync(W("cards", "CARD-91", "log.jsonl"), logOf([{ at: at(0), event: "stage", name: "intake" }, { at: at(5), event: "aborted", reason: "later" }, { at: at(60), event: "stage", name: "plan" }]));
+  // A decision whose own status says it's closed, still filed under open/.
+  writeFileSync(W("knowledge", "decisions", "open", "DEC-077-settled.md"), "# DEC-077: Settled already\n\n- **Status:** closed (2026-01-05: option 1)\n\n## Question\nWhich one?\n");
+  d = board();
+  check("an aborted card that was picked up again shows its current stage", (d.cards || []).find((c) => c.id === "CARD-91")?.status === "plan");
+  check("card-report agrees it is open again", (JSON.parse(bin("card-report", ["--json"]).stdout || "[]").find((m) => m.id === "CARD-91") || {}).status === "open");
+  check("a closed decision left in open/ is housekeeping, not something waiting on you", (d.housekeeping || []).some((h) => h.id === "DEC-077") && !(d.steps || []).some((s) => s.decision === "DEC-077"), JSON.stringify(d.housekeeping));
+  rmSync(W("cards", "CARD-91"), { recursive: true, force: true });
+  rmSync(W("knowledge", "decisions", "open", "DEC-077-settled.md"));
+}
+
 check("project still has nothing visible to git", git(["status", "--porcelain"]).stdout.trim() === "", git(["status", "--porcelain"]).stdout);
 const _m = spawnSync("node", [W("hooks", "boundary-guard.mjs")], { input: JSON.stringify({ session_id: "x", cwd: P, tool_name: "Edit", tool_input: { file_path: W("knowledge", "brief.md"), old_string: "a", new_string: "b" } }), env: { ...process.env, CLAUDE_PROJECT_DIR: P }, encoding: "utf8" });
 check("a session editing shared knowledge is told to do it in a card, not to ask for a role", _m.status === 2 && /ride on a card/.test(_m.stderr + _m.stdout), _m.stderr + _m.stdout);

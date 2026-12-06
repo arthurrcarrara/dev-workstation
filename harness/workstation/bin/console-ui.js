@@ -9,7 +9,7 @@
   const TABS = [["now", "Now"], ["board", "Board"], ["card", "Card"], ["docs", "Docs"], ["rules", "Rules & recipes"], ["decisions", "Decisions"], ["changes", "Changes"], ["debt", "Debt"], ["metrics", "Metrics"], ["settings", "Settings"]];
   // Everything you can point at has its own address (#tab/arg/sub), so the browser's Back,
   // the breadcrumb's Back and bookmarks all work. Only search text and open/closed sections live here.
-  const S = { tab: "now", arg: "", sub: "", q: "", folds: {}, trail: [] };
+  const S = { tab: "now", arg: "", sub: "", q: "", folds: {}, trail: [], board: { needs: false, source: "all" } };
 
   // ---------- small helpers ----------
   const TYPE_TONE = { new: "t-accent", maintain: "t-neutral", modernize: "t-ok", discover: "t-purple" };
@@ -35,7 +35,7 @@
   const recipe = (id) => D.recipes.find((r) => r.id === id);
   const attn = () => D.steps.filter((s) => s.tone === "attention").length;
   const pendingInbox = () => (D.inbox || []).filter((i) => i.status === "pending");
-  const badgesOf = () => ({ now: attn(), decisions: D.openDecs.length, debt: D.debt.filter((d) => d.status === "open").length });
+  const badgesOf = () => ({ now: attn(), decisions: D.openDecs.filter((d) => !d.stale).length, debt: D.debt.filter((d) => d.status === "open").length });
 
   // ---------- reviews: your verdict on a spec, plan, doc, ADR, rule, recipe, diagram or debt item ----------
   const reviewsOf = (kind, id) => (D.reviews || {})[`${kind}:${id}`] || [];
@@ -192,26 +192,83 @@
   const rowLink = (href, left, right = "") => `<a class="rowlink" href="${esc(href)}" data-q><span class="l">${left}</span><span class="r">${right}${chev}</span></a>`;
 
   // ---------- Board ----------
+  // Every card on every knowledge branch (the generator reads them with git show), with the
+  // signals you'd otherwise open each card for, and what needs you on top.
+  const needsYou = (c) => c.id === D.activeId && ((c.status === "plan" && !c.planApproved) || !!c.loopTrip) || D.steps.some((s) => s.tone === "attention" && s.card === c.id);
+  function tileSignals(c) {
+    const out = [];
+    const nRec = c.recipes.length, nKeep = c.keeps.length;
+    if (nRec || nKeep) out.push([`${nRec} recipe${nRec === 1 ? "" : "s"}${nKeep ? ` · ${nKeep} keeps` : ""}`, ""]);
+    if (c.reviewRounds) out.push([`${c.reviewRounds} review round${c.reviewRounds > 1 ? "s" : ""} · ${c.mustFix} must-fix`, c.reviewRounds >= 2 ? "warn" : ""]);
+    const open = c.decisions.filter((x) => D.openDecs.some((o) => o.id === x && !o.stale));
+    if (open.length) out.push([`${open.join(", ")} open`, "warn"]);
+    if (c.debtCreated) out.push([`${c.debtCreated} debt item${c.debtCreated > 1 ? "s" : ""}`, ""]);
+    if (c.loopStops.length) out.push([`${c.loopStops.length} loop-guard stop${c.loopStops.length > 1 ? "s" : ""} (${c.loopStops.reduce((n, x) => n + x.calls, 0)} blocked calls)`, "bad"]);
+    return out;
+  }
+  function tileNote(c) {
+    if (c.loopTrip) return `<div class="note t-bad">Loop guard stopped it</div>`;
+    if (c.id === D.activeId && c.status === "plan" && !c.planApproved) return `<div class="note t-warn">Waiting for your plan approval</div>`;
+    if (c.status === "done") return D.changes.pendingBranches.find((b) => b.branch === c.branch) ? `<div class="note t-warn">Knowledge not merged yet</div>` : `<div class="note t-ok">Knowledge in stable</div>`;
+    if (c.id === D.activeId && c.status === "review" && c.reviewRounds) return `<div class="note t-accent">Review round ${c.reviewRounds + 1} running</div>`;
+    return "";
+  }
+  function tileActions(c) {
+    if (c.id !== D.activeId) return "";
+    const b = [];
+    if (c.loopTrip) b.push(LIVE ? `<button type="button" class="primary sm" data-act="reset-guard">Reset loop guard</button>` : `<a class="pill" href="#now">See what to do</a>`);
+    else if (c.status === "plan" && !c.planApproved) b.push(LIVE ? `<button type="button" class="primary sm" data-approve-plan="${esc(c.id)}">Approve plan</button>` : "", `<a class="pill sm" href="#card/${esc(c.id)}/plan">Review plan</a>`);
+    return b.filter(Boolean).length ? `<div class="kact">${b.join("")}</div>` : "";
+  }
+  function tile(c) {
+    const done = c.tasks.filter((t) => t[4] === "done").length, total = c.tasks.length;
+    const pct = total ? Math.round((100 * done) / total) : 0;
+    const sig = tileSignals(c);
+    return `<article class="kcard${c.id === D.activeId ? " active" : ""}" data-q>
+      <div class="row"><span class="mono" style="color:var(--fg)">${esc(c.id)}</span>${typeChip(c.type)}</div>
+      <a class="ttl" href="#card/${esc(c.id)}">${esc(c.title)}</a>${tileNote(c)}
+      ${total ? `<div class="prog"><div class="row"><span>${done}/${total} tasks</span><span>${c.hours !== null ? `${c.hours} h` : ""}</span></div><div class="pbar" aria-hidden="true"><span style="width:${pct}%" class="${done === total ? "full" : ""}"></span></div></div>` : ""}
+      ${sig.length ? `<ul class="plain sig">${sig.map(([t, tone]) => `<li class="${tone}">${esc(t)}</li>`).join("")}</ul>` : ""}
+      ${tileActions(c)}
+      <div class="src">${c.branch ? `<span class="mono">${esc(c.branch)}</span>` : ""}${chip(c.source.label, c.source.label === "stable knowledge" ? "t-neutral" : "t-accent")}</div>
+    </article>`;
+  }
+  function boardSummary() {
+    const a = card(D.activeId);
+    const needs = D.steps.filter((s) => s.tone === "attention");
+    const reviewed = D.cards.filter((c) => c.reviewRounds > 0);
+    const clean = reviewed.filter((c) => c.firstReviewClean).length;
+    const stops = D.cards.flatMap((c) => c.loopStops.map((x) => ({ ...x, card: c.id })));
+    return `<div class="grid4 summary">
+      <div class="panel stat"><span class="label">Active</span><b>${a ? `${esc(a.id)} · ${esc(a.status)}` : "No active card"}</b><span>${a ? `${a.tasks.filter((t) => t[4] === "done").length} of ${a.tasks.length} tasks done` : "Start one with /work-card"}</span></div>
+      <div class="panel stat${needs.length ? " attn" : ""}"><span class="label">Waiting on you · ${needs.length}</span>${needs.length ? needs.slice(0, 3).map((s) => `<a href="#now">${esc(s.title)}</a>`).join("") + (needs.length > 3 ? `<a href="#now">and ${needs.length - 3} more</a>` : "") : "<span>Nothing right now</span>"}</div>
+      <div class="panel stat"><span class="label">First review clean</span><b>${reviewed.length ? `${clean} of ${reviewed.length}` : "—"}</b><span>${reviewed.reduce((n, c) => n + c.mustFix, 0)} must-fix across all reviews</span></div>
+      <div class="panel stat"><span class="label">Loop guard</span><b>${stops.length ? `${stops.length} stop${stops.length > 1 ? "s" : ""}` : "No stops"}</b><span>${stops.length ? stops.map((x) => `${esc(x.card)}: ${x.calls} blocked call${x.calls > 1 ? "s" : ""}`).join(" · ") : "Nothing has looped"}</span></div>
+    </div>`;
+  }
   function viewBoard() {
-    const type = S.arg || "all";
+    const type = S.arg || "all", B = S.board;
     const types = ["all", ...new Set(D.cards.map((c) => c.type))];
-    const shown = D.cards.filter((c) => type === "all" || c.type === type);
-    const note = (c) => {
-      if (c.loopTrip) return `<div class="note t-warn">Loop guard stopped it</div>`;
-      if (c.id === D.activeId && c.status === "plan" && !c.planApproved) return `<div class="note t-warn">Waiting for plan approval</div>`;
-      if (c.status === "done") return D.changes.pendingBranches.find((b) => b.branch === c.branch) ? `<div class="note t-warn">Knowledge not merged yet</div>` : `<div class="note t-ok">Knowledge in stable</div>`;
-      return "";
-    };
-    return `<div class="headrow"><div><h1>Board</h1><p class="sub">Cards by stage. One card is active at a time. Open a card to see its spec, plan, claims and log.</p></div>
-      <nav class="filters" aria-label="Filter by type">${types.map((t) => `<a class="pill" href="#board/${enc(t)}" aria-pressed="${type === t}">${esc(t)} · ${t === "all" ? D.cards.length : D.cards.filter((c) => c.type === t).length}</a>`).join("")}</nav></div>
+    const refs = D.knowledgeBranches || [...new Set(D.cards.map((c) => c.source.ref))];
+    const shown = D.cards.filter((c) => (type === "all" || c.type === type) && (!B.needs || needsYou(c)) && (B.source === "all" || c.source.ref === B.source));
+    const nNeeds = D.cards.filter(needsYou).length;
+    const aborted = shown.filter((c) => c.status === "aborted");
+    return `<div class="headrow"><div><h1>Board</h1><p class="sub">Every card on every knowledge branch, read straight from git without switching branches. Open a card for its spec, plan, claims and log.</p></div>
+      <div class="filters">
+        <nav class="filters" aria-label="Filter by type">${types.map((t) => `<a class="pill" href="#board/${enc(t)}" aria-pressed="${type === t}">${esc(t)} · ${t === "all" ? D.cards.length : D.cards.filter((c) => c.type === t).length}</a>`).join("")}</nav>
+        <button type="button" class="pill${B.needs ? " needs" : ""}" aria-pressed="${B.needs}" data-act="board-needs">Needs you · ${nNeeds} card${nNeeds === 1 ? "" : "s"}</button>
+        <label class="pick">Knowledge <select id="board-source"><option value="all">all branches (${refs.length})</option>${refs.map((r) => `<option value="${esc(r)}"${B.source === r ? " selected" : ""}>${esc(r)}${r === "main" ? " (stable)" : ""}</option>`).join("")}</select></label>
+      </div></div>
+      ${boardSummary()}
       <div class="scroll"><div class="lanes">${ALL_STAGES.map((st) => {
-        const cs = shown.filter((c) => c.status === st || (st === "close" && c.status === "aborted"));
-        return `<section class="lane"><h2>${esc(st)} · ${cs.length}</h2>${cs.map((c) => `<a class="kcard${c.id === D.activeId ? " active" : ""}" href="#card/${esc(c.id)}" data-q>
-          <div class="row"><span class="mono" style="color:var(--fg)">${esc(c.id)}</span>${typeChip(c.type)}</div>
-          <div class="ttl">${esc(c.title)}</div>${note(c)}
-          <div class="row"><span>${c.tasks.filter((t) => t[4] === "done").length}/${c.tasks.length} tasks</span><span>${c.recipes.length} recipes</span></div>
-          ${c.branch ? `<div class="mono" style="font-size:11px;color:var(--muted2);overflow-wrap:anywhere">${esc(c.branch)}</div>` : ""}</a>`).join("")}</section>`;
+        const cs = shown.filter((c) => c.status === st);
+        return `<section class="lane"><h2>${esc(st)} · ${cs.length}</h2>${cs.length ? cs.map(tile).join("") : `<p class="empty" style="margin:4px;font-size:12px">No cards</p>`}</section>`;
       }).join("")}</div></div>
+      ${aborted.length ? `<section class="aborted"><h2 class="label">Aborted · ${aborted.length}</h2>${aborted.map((c) => {
+        const open = c.decisions.filter((x) => D.openDecs.some((o) => o.id === x && !o.stale));
+        return `<a class="abrow" href="#card/${esc(c.id)}" data-q><span class="mono">${esc(c.id)}</span>${typeChip(c.type)}<b>${esc(c.title)}</b>${c.abortReason ? `<span class="why">Reason: ${esc(c.abortReason.replace(/-/g, " "))}</span>` : ""}${open.map((x) => chip(`${x} still open`, "t-warn")).join("")}${c.branch ? `<span class="mono">${esc(c.branch)}</span>` : ""}</a>`;
+      }).join("")}</section>` : ""}
+      ${(D.housekeeping || []).length ? `<section class="panel"><h2>Housekeeping</h2><ul class="plain hk">${D.housekeeping.map((h) => `<li><span>${esc(h.text)}</span>${LIVE ? `<button type="button" class="sm" data-send="${esc(h.message)}">Ask the session to fix it</button>` : copyBtn(h.message, "Copy message")}</li>`).join("")}</ul></section>` : ""}
       <p class="empty" style="margin:0">Start the next card in the session: <code>/work-card new "&lt;what to build&gt;"</code> after creating its branch.</p>`;
   }
 
@@ -453,7 +510,7 @@
     });
   }
   function render(keepFocus) {
-    app.innerHTML = header() + `<main id="main">${VIEWS[S.tab]()}</main>`;
+    app.innerHTML = header() + `<main id="main"${S.tab === "board" ? ' class="wide"' : ""}>${VIEWS[S.tab]()}</main>`;
     document.querySelectorAll("#main .prose[data-sections]").forEach((el) => sectionize(el, el.dataset.sections));
     drawDiagrams();
     document.title = `${TABS.find((t) => t[0] === S.tab)[1]} · Workstation · ${D.project}`;
@@ -552,6 +609,7 @@
       case "reload": return location.reload();
       case "refresh": document.body.classList.remove("stale"); return refresh(true);
       case "reset-guard": return act("reset-guard");
+      case "board-needs": S.board.needs = !S.board.needs; return render();
       case "send-message": { const v = (document.getElementById("msg-session") || {}).value || ""; if (!v.trim()) return toast("Write a message first."); return act("message", { text: v.trim() }); }
       case "back": return S.trail.length > 1 ? history.back() : (location.hash = d.parent);
       case "expand": case "collapse":
@@ -573,7 +631,10 @@
     if (e.key === "Enter" && e.target.matches("tr[data-href]")) location.hash = e.target.dataset.href;
   });
   document.addEventListener("input", (e) => { if (e.target.id === "q") { S.q = e.target.value; applySearch(); } });
-  document.addEventListener("change", (e) => { if (e.target.id === "card-pick") location.hash = `#card/${e.target.value}`; });
+  document.addEventListener("change", (e) => {
+    if (e.target.id === "card-pick") location.hash = `#card/${e.target.value}`;
+    if (e.target.id === "board-source") { S.board.source = e.target.value; render(); }
+  });
   window.addEventListener("hashchange", route);
   route();
 })();
