@@ -152,9 +152,17 @@ const active = cards.find((c) => c.id === activeId) || null;
 
 // ---------- knowledge ----------
 const K = w.knowledge;
+const proofDirs = [...new Set([root, ...cards.map((c) => c.checkout).filter(Boolean)])];
 const recipes = listRecipes(root).map((id) => {
   const r = readRecipe(root, id);
-  return { id, flow: id.split("/")[0], title: titleOf(read(join(w.flows, `${id}.recipe.md`)), id), step: r.fm.step, kind: r.fm.kind, actor: r.fm.actor || "", surface: r.fm.surface || "", status: r.fm.status, rules: r.fm.rules || [], proof: r.fm.proof || null, open: r.fm.open || [], thens: r.then.length };
+  const proof = r.fm.proof || null;
+  const lines = (xs) => xs.map((l) => l.replace(/^- /, ""));
+  return {
+    id, flow: id.split("/")[0], title: titleOf(read(join(w.flows, `${id}.recipe.md`)), id), step: r.fm.step, kind: r.fm.kind, actor: r.fm.actor || "", surface: r.fm.surface || "", status: r.fm.status, rules: r.fm.rules || [], proof, open: r.fm.open || [], thens: r.then.length,
+    given: lines(r.given), when: lines(r.when), then: lines(r.then),
+    // Proof tests are code: they live in the project or in a card's checkout, not in the knowledge.
+    proofFound: proof ? proofDirs.some((d) => existsSync(join(d, proof))) : false,
+  };
 });
 const rules = list(join(K, "rules")).map((f) => {
   const text = read(join(K, "rules", f));

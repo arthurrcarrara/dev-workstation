@@ -263,6 +263,11 @@ check("console asks for the open decision with an answer form", (cd.openDecs || 
 check("console offers the decision's options as choices", JSON.stringify((cd.openDecs || []).find((d) => d.id === "DEC-002")?.options) === JSON.stringify([{ key: "A", text: "Comma (spreadsheet default)" }, { key: "B", text: "Semicolon" }]));
 check("console embeds its font so it looks the same offline on any machine", /@font-face\{font-family:"Inter"[^}]*base64/.test(con));
 check("console lists recipes with status, actor and surface", (cd.recipes || []).some((x) => x.id === "invoice-api/01-create" && x.surface === "api" && x.actor === "client" && !!x.status) && (cd.recipes || []).some((x) => x.status === "locked"));
+{ // the trace map: each recipe brings its steps, and its proof is looked for where the code lives
+  const hd = (cd.recipes || []).find((x) => x.id === "header/01-render") || {}, inv = (cd.recipes || []).find((x) => x.id === "invoice-api/01-create") || {};
+  check("console gives each recipe its Given/When/Then and finds its proof in the card's checkout", hd.proofFound === true && hd.given?.[0] === "Logged in" && hd.when?.[0] === "Click the points badge" && hd.then?.[0] === "Points total is shown" && inv.proofFound === false && inv.then?.[0] === "Responds 201 with the invoice id", JSON.stringify([hd, inv]));
+  check("console has the trace map tab", con.includes('["trace", "Trace map"]') && con.includes("function viewTrace"));
+}
 check("console carries rules, metrics, settings and boundaries", Array.isArray(cd.rules) && (cd.metrics || []).some((m) => m.id === "CARD-1") && cd.settings && /Workstation index and write boundaries/.test(cd.settings.indexHtml));
 check("console reports the installed workstation version", cd.version && typeof cd.version.commit === "string");
 { // an open tab reloads itself when an install changes the page's code

@@ -83,6 +83,7 @@ It has tabs, and everything inside them has its own address too: a card and its 
 | **Card** | One card: stage stepper, then Spec, Plan & tasks, Claims, Recipes (delivered and kept), Log, PR. |
 | **Docs** | The project's brief, architecture and glossary, plus accepted decisions. |
 | **Rules & recipes** | Business rules (click one to trace it: source → decision → recipes → tests → cards) and recipes by flow with status, actor, surface and proof. |
+| **Trace map** | Every link in the knowledge on one page: rules and decisions → recipes → proof tests → cards. Click anything to light up its chain; filter by flow. **Show gaps** lists what the links don't cover: rules no recipe cites, proven rules still unlocked, recipes without a proof test or a card, proof files that can't be found, citations that point nowhere. |
 | **Decisions** | Open questions with an answer box, accepted ADRs with their history. |
 | **Changes** | What the current card changed in knowledge vs stable, file by file, and branches waiting to merge. |
 | **Debt** | Shortcuts taken on purpose: open, scheduled, paid. |

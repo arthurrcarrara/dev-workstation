@@ -6,14 +6,14 @@
   const app = document.getElementById("app");
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const ALL_STAGES = [...D.stages, "done"];
-  const TABS = [["now", "Now"], ["board", "Board"], ["card", "Card"], ["docs", "Docs"], ["rules", "Rules & recipes"], ["decisions", "Decisions"], ["changes", "Changes"], ["debt", "Debt"], ["metrics", "Metrics"], ["settings", "Settings"]];
+  const TABS = [["now", "Now"], ["board", "Board"], ["card", "Card"], ["docs", "Docs"], ["rules", "Rules & recipes"], ["trace", "Trace map"], ["decisions", "Decisions"], ["changes", "Changes"], ["debt", "Debt"], ["metrics", "Metrics"], ["settings", "Settings"]];
   // Everything you can point at has its own address (#tab/arg/sub), so the browser's Back,
   // the breadcrumb's Back and bookmarks all work. Only search text and open/closed sections live here.
-  const S = { tab: "now", arg: "", sub: "", q: "", folds: {}, trail: [], board: { needs: false, source: "all" } };
+  const S = { tab: "now", arg: "", sub: "", q: "", folds: {}, trail: [], board: { needs: false, source: "all" }, traceGaps: true };
 
   // ---------- small helpers ----------
   const TYPE_TONE = { new: "t-accent", maintain: "t-neutral", modernize: "t-ok", discover: "t-purple" };
-  const STATUS_TONE = { locked: "t-ok", confirmed: "t-accent", draft: "t-warn", done: "t-ok", aborted: "t-bad", open: "t-warn", scheduled: "t-accent", paid: "t-ok" };
+  const STATUS_TONE = { locked: "t-ok", confirmed: "t-accent", accepted: "t-accent", proved: "t-ok", "not proven": "t-warn", "file missing": "t-bad", missing: "t-bad", draft: "t-warn", done: "t-ok", aborted: "t-bad", open: "t-warn", scheduled: "t-accent", paid: "t-ok" };
   const chip = (text, tone = "t-neutral") => `<span class="chip ${tone}">${esc(text)}</span>`;
   const typeChip = (t) => chip(t, TYPE_TONE[t] || "t-neutral");
   const statusChip = (s) => chip(s, STATUS_TONE[String(s).toLowerCase()] || "t-neutral");
@@ -286,7 +286,7 @@
           ${c.log.length > recent.length ? `<a href="#card/${esc(c.id)}/log">All ${c.log.length} events</a>` : ""}</section>
         <div class="dfoot">
           <label class="field">Message the session about ${esc(c.id)}<textarea id="drawer-msg" placeholder="e.g. Hold the review until DEC-008 is settled"></textarea></label>
-          <div class="actions"><button type="button" class="primary sm" data-act="drawer-send" data-card="${esc(c.id)}">${LIVE ? "Send to the session" : "Copy message"}</button><a class="pill sm" href="#card/${esc(c.id)}">Open full card →</a></div></div>
+          <div class="actions"><button type="button" class="primary sm" data-act="drawer-send" data-card="${esc(c.id)}">${LIVE ? "Send to the session" : "Copy message"}</button><a class="pill sm" href="#card/${esc(c.id)}">Open full card →</a>${c.recipes.length || c.keeps.length ? `<a class="pill sm" href="#trace/all/${enc(`card:${c.id}`)}">Trace map →</a>` : ""}</div></div>
       </aside>`;
   }
   function viewBoard() {
@@ -399,6 +399,7 @@
         <li><div class="k">Tests</div>${proofs.length ? proofs.map((r) => `<span class="mono">${esc(r.proof)}</span>`).join("<br>") : "not written yet"}</li>
         <li><div class="k">Delivered by</div>${cs.length ? cs.map((c) => `<a href="#card/${esc(c.id)}">${esc(c.id)} · ${esc(c.title)}</a>`).join("<br>") : "—"}</li>
       </ol>
+      ${rs.length ? `<a href="#trace/all/${enc(`rule:${ruleId}`)}" style="display:inline-block;margin-top:8px;font-size:13px">See its chain on the trace map →</a>` : ""}
       <div style="margin-top:12px">${locked ? `<div class="banner" style="padding:8px 10px;font-size:12px">Locked: every recipe that proves it passes its test.</div>` : rs.length ? `<div class="chip t-warn" style="white-space:normal;line-height:1.45;padding:8px 10px;border-radius:8px">Locks when ${rs.map((r) => esc(r.id)).join(", ")} pass their tests.</div>` : ""}</div>`;
   }
   // A generated diagram of a flow's steps, so the flow itself can be reviewed and approved.
@@ -411,7 +412,7 @@
   function viewRules() {
     const sel = S.arg && allRows().some((x) => x.id === S.arg) ? S.arg : null;
     const flows = [...new Set(D.recipes.map((r) => r.flow))];
-    return (sel ? crumbs([["Rules & recipes", "#rules"], [sel]]) : "") + `<div class="headrow"><div><h1>Rules &amp; recipes</h1><p class="sub">Business rules say what must be true. Recipes prove it, one observable behavior at a time. Pick a rule to trace it.</p></div>${foldBar()}</div>
+    return (sel ? crumbs([["Rules & recipes", "#rules"], [sel]]) : "") + `<div class="headrow"><div><h1>Rules &amp; recipes</h1><p class="sub">Business rules say what must be true. Recipes prove it, one observable behavior at a time. Pick a rule to trace it, or see every link on the <a href="#trace">trace map</a>.</p></div>${foldBar()}</div>
       <div class="cols"><section class="grow">
         ${D.rules.length ? D.rules.map((r) => `<section class="panel">${fold(`#rules/domain/${r.domain}`, `<b>Business rules · ${esc(r.domain)}</b> <span class="empty" style="font-size:13px">· ${r.rows.length} rule${r.rows.length === 1 ? "" : "s"}</span>`,
           r.rows.length ? `<div class="scroll"><table><thead><tr><th>ID</th><th>Rule</th><th>Source</th><th>Status</th></tr></thead><tbody>${r.rows.map((x) => `<tr class="click${sel === x.id ? " sel" : ""}" data-href="#rules/${enc(x.id)}" data-q tabindex="0"><td class="mono">${esc(x.id)}</td><td>${esc(x.rule)}</td><td>${esc(x.source)}</td><td>${statusChip(x.status)}</td></tr>`).join("")}</tbody></table></div>` : prose(r.html, `#rules/domain/${r.domain}/doc`))}</section>`).join("") : empty("No business rules recorded yet. Cards and the rule-extractor role write them as they learn the project.")}
@@ -425,6 +426,154 @@
       </section>
       <aside class="side"><section class="panel sticky">${trace(sel)}</section></aside></div>`;
   }
+
+  // ---------- Trace map: rules and decisions → recipes → proof tests → cards ----------
+  // Every line is a link written in the knowledge: a recipe cites rules and decisions in `rules:`,
+  // names its proof test in `proof:`, and a card lists the recipes it delivers or keeps.
+  const citeOf = (x) => {
+    const row = allRows().find((y) => y.id === x || y.id.endsWith(`-${x}`));
+    if (row) return { key: `rule:${row.id}`, kind: "Business rule", code: row.id, title: row.rule, status: row.status, row };
+    const adr = D.adrs.find((a) => a.id === x);
+    if (adr) return { key: `adr:${adr.id}`, kind: "Decision", code: adr.id, title: adr.title, status: adr.status || "accepted", adr };
+    const dec = D.openDecs.find((o) => o.id === x);
+    if (dec) return { key: `dec:${dec.id}`, kind: "Open decision", code: dec.id, title: dec.title, status: "open", dec };
+    const debt = D.debt.find((o) => o.id === x);
+    if (debt) return { key: `debt:${debt.id}`, kind: "Debt", code: debt.id, title: debt.title, status: debt.status, debt };
+    return { key: `unknown:${x}`, kind: "Not in the knowledge", code: x, title: "A recipe cites this, but no rule, decision or debt item has this id.", status: "missing", unknown: true };
+  };
+  const proofStatus = (r) => (!r.proofFound ? "file missing" : r.status === "locked" ? "proved" : "not proven");
+  function traceGraph(flow) {
+    const nodes = new Map(), edges = [], seen = new Set();
+    const add = (col, n) => { if (!nodes.has(n.key)) nodes.set(n.key, { col, ...n }); return n.key; };
+    const link = (a, b, keeps = false) => { if (!seen.has(`${a}>${b}`)) { seen.add(`${a}>${b}`); edges.push([a, b, keeps]); } };
+    for (const r of D.recipes.filter((x) => flow === "all" || x.flow === flow)) {
+      const rk = add(1, { key: `recipe:${r.id}`, kind: "Recipe", code: r.id, title: r.title, status: r.status, recipe: r });
+      for (const x of r.rules) link(add(0, citeOf(x)), rk);
+      let tail = rk;
+      if (r.proof) { tail = add(2, { key: `proof:${r.proof}`, kind: "Proof test", code: r.proof.split("/").slice(0, -1).join("/"), title: r.proof.split("/").pop(), status: proofStatus(r), proof: r.proof, recipe: r }); link(rk, tail); }
+      for (const c of D.cards) if (c.recipes.includes(r.id) || c.keeps.includes(r.id)) link(tail, add(3, { key: `card:${c.id}`, kind: "Card", code: c.id, title: c.title, status: c.status, card: c }), !c.recipes.includes(r.id));
+    }
+    const num = (k) => Number(k.match(/\d+$/)?.[0]) || 0;
+    const col = (i) => [...nodes.values()].filter((n) => n.col === i);
+    return { nodes, edges, cols: [col(0), col(1), col(2), col(3).sort((a, b) => num(a.key) - num(b.key))] };
+  }
+  // The chain of a node: everything upstream of it and everything downstream, not its siblings.
+  function traceLit(g, focus) {
+    const lit = new Set([focus]);
+    const spread = (k, dir) => g.edges.forEach(([a, b]) => {
+      if (dir > 0 && a === k && !lit.has(b)) { lit.add(b); spread(b, 1); }
+      if (dir < 0 && b === k && !lit.has(a)) { lit.add(a); spread(a, -1); }
+    });
+    spread(focus, 1); spread(focus, -1);
+    return lit;
+  }
+  // What the links don't cover. Rules count as cited if any recipe, in any flow, cites them.
+  function traceGaps(g) {
+    const citedAll = new Set(D.recipes.flatMap((r) => r.rules.map((x) => citeOf(x).key)));
+    const rows = allRows(), uncited = rows.filter((x) => !citedAll.has(`rule:${x.id}`));
+    const into = (k) => g.edges.filter(([, b]) => b === k).map(([a]) => g.nodes.get(a));
+    const from = (k) => g.edges.filter(([a]) => a === k).map(([, b]) => g.nodes.get(b));
+    const nodes = [...g.nodes.values()];
+    const unlocked = nodes.filter((n) => n.row && n.status !== "locked" && from(n.key).some((r) => r.status === "locked"));
+    const noProof = g.cols[1].filter((n) => !n.recipe.proof);
+    const missing = g.cols[2].filter((n) => n.status === "file missing");
+    const unknown = nodes.filter((n) => n.unknown);
+    const orphan = g.cols[1].filter((n) => !from(n.recipe.proof ? `proof:${n.recipe.proof}` : n.key).some((x) => x.card));
+    const ids = (xs, href) => xs.slice(0, 8).map((x) => `<a href="${href(x)}">${esc(x.code || x.id)}</a>`).join(", ") + (xs.length > 8 ? ` and ${xs.length - 8} more` : "");
+    const inMap = (n) => `#trace/${enc(S.arg || "all")}/${enc(n.key)}`;
+    return [
+      uncited.length && { title: `${uncited.length} of ${rows.length} rules aren't cited`, body: `No recipe cites them, so nothing proves them: ${ids(uncited, (x) => `#rules/${enc(x.id)}`)}.`, keys: [] },
+      unlocked.length && { title: `${unlocked.length} proven rule${unlocked.length === 1 ? " isn't" : "s aren't"} locked`, body: `A locked recipe cites ${unlocked.length === 1 ? "it" : "them"}, yet ${unlocked.length === 1 ? "it" : "they"} still say ${[...new Set(unlocked.map((n) => n.status))].join(" or ")}: ${ids(unlocked, inMap)}. Nothing locks a rule when its recipe locks.`, keys: unlocked.map((n) => n.key) },
+      noProof.length && { title: `${noProof.length} recipe${noProof.length === 1 ? " has" : "s have"} no proof test`, body: ids(noProof, inMap), keys: noProof.map((n) => n.key) },
+      missing.length && { title: `${missing.length} proof file${missing.length === 1 ? " is" : "s are"} missing`, body: `Named in a recipe, but not found in the project or any card's checkout: ${ids(missing, inMap)}.`, keys: missing.map((n) => n.key) },
+      unknown.length && { title: `${unknown.length} citation${unknown.length === 1 ? "" : "s"} point${unknown.length === 1 ? "s" : ""} nowhere`, body: `Recipes cite ${ids(unknown, inMap)}, but no rule, decision or debt item has ${unknown.length === 1 ? "that id" : "those ids"}.`, keys: unknown.map((n) => n.key) },
+      orphan.length && { title: `${orphan.length} recipe${orphan.length === 1 ? "" : "s"} no card delivers`, body: `No card lists ${orphan.length === 1 ? "it" : "them"} in recipes or keeps: ${ids(orphan, inMap)}.`, keys: orphan.map((n) => n.key) },
+    ].filter(Boolean);
+  }
+  function traceSide(g, n, flow) {
+    const at = (k) => `#trace/${enc(flow)}/${enc(k)}`;
+    if (!n) {
+      const locked = g.cols[1].filter((x) => x.status === "locked").length;
+      return `<div class="label">Trace map</div><p style="margin:8px 0 12px">Pick anything to light up its whole chain: where a rule is proven, what a test locks, what a card delivered.</p>
+        <dl class="kv"><dt>Rules &amp; decisions</dt><dd>${g.cols[0].length} cited</dd><dt>Recipes</dt><dd>${g.cols[1].length} · ${locked} locked</dd><dt>Proof tests</dt><dd>${g.cols[2].length}</dd><dt>Cards</dt><dd>${g.cols[3].length}</dd></dl>`;
+    }
+    const linked = g.edges.filter(([a, b]) => a === n.key || b === n.key).map(([a, b, keeps]) => [g.nodes.get(a === n.key ? b : a), keeps]);
+    const f = [], r = n.recipe;
+    let body = "", actions = "";
+    if (n.row) { f.push(["Source", n.row.source || "—"], ["Status", n.status]); actions = `<a class="pill sm" href="#rules/${enc(n.code)}">Open in Rules &amp; recipes →</a>`; body = reviewBar("rule", n.code, `rule ${n.code} ("${n.title}")`); }
+    else if (n.adr) { f.push(["Status", n.status], ["Date", n.adr.date || "—"]); if (n.adr.resolves) f.push(["Resolves", n.adr.resolves]); actions = `<a class="pill sm" href="#decisions/${enc(n.code)}">Open the decision →</a>`; }
+    else if (n.dec) { f.push(["Status", n.dec.status]); actions = `<a class="pill sm" href="#decisions/${enc(n.code)}">Answer it →</a>`; }
+    else if (n.debt) { f.push(["Status", n.status]); actions = `<a class="pill sm" href="#debt/${enc(n.code)}">Open the debt item →</a>`; }
+    else if (n.unknown) f.push(["Cited by", linked.map(([x]) => x.code).join(", ")]);
+    else if (n.key.startsWith("recipe:")) {
+      f.push(["Flow · step", `${r.flow} · ${r.step}`], ["Actor · surface", [r.actor, r.surface].filter(Boolean).join(" · ") || "—"]);
+      if (r.open.length) f.push(["Open decisions", r.open.join(", ")]);
+      const gwt = [["Given", r.given], ["When", r.when], ["Then", r.then]].filter(([, xs]) => xs && xs.length);
+      body = (gwt.length ? `<div class="gwt">${gwt.map(([k, xs]) => `<div><div class="k">${k}</div>${xs.map((x) => `<p>${esc(x)}</p>`).join("")}</div>`).join("")}</div>` : "") + reviewBar("recipe", r.id, `recipe ${r.id} ("${r.title}")`);
+    } else if (n.proof) {
+      f.push(["Path", n.proof], ["Status", { proved: "Passed when its recipe was locked", "not proven": "Its recipe isn't locked yet, so it hasn't been run to prove it", "file missing": "Not found in the project or any card's checkout" }[n.status]]);
+      actions = copyBtn(n.proof, "Copy path");
+    } else if (n.card) {
+      const c = n.card;
+      f.push(["Type", c.type], ["Status", c.status], ["Delivers", `${c.recipes.length} recipe${c.recipes.length === 1 ? "" : "s"}`], ["Keeps", `${c.keeps.length} recipe${c.keeps.length === 1 ? "" : "s"}`]);
+      if (c.branch) f.push(["Branch", c.branch]);
+      actions = `<a class="pill sm" href="#board/all/${enc(c.id)}">Open on the board →</a><a class="pill sm" href="#card/${enc(c.id)}">Open full card →</a>`;
+    }
+    return `<div class="label">${esc(n.kind)}</div>
+      <div class="dhead" style="margin-top:6px"><div><span class="mono" style="color:var(--muted);font-size:12px;overflow-wrap:anywhere">${esc(n.code)}</span><h2 style="margin:4px 0 6px;font-size:17px">${esc(n.title)}</h2>${statusChip(n.status)}</div>
+        <a class="x" href="#trace/${enc(flow)}" aria-label="Clear selection">×</a></div>
+      <dl class="kv" style="margin-top:12px">${f.map(([k, v]) => `<dt>${esc(k)}</dt><dd${k === "Path" || k === "Branch" ? ' class="mono"' : ""}>${esc(v)}</dd>`).join("")}</dl>
+      ${body}
+      <div class="label" style="margin-top:14px">Linked · ${linked.length}</div>
+      <ul class="plain tlinked">${linked.map(([x, keeps]) => `<li><a href="${at(x.key)}"><span class="mono">${esc(x.code)}</span> ${esc(x.title)}</a>${keeps ? ` ${chip("keeps")}` : ""}</li>`).join("") || `<li class="empty">Nothing links to it.</li>`}</ul>
+      ${actions ? `<div class="actions" style="margin-top:12px">${actions}</div>` : ""}`;
+  }
+  let TRACE = null; // what drawTrace needs after the page is in the DOM
+  function viewTrace() {
+    const flows = [...new Set(D.recipes.map((r) => r.flow))];
+    const flow = flows.includes(S.arg) ? S.arg : "all";
+    const g = traceGraph(flow);
+    const sel = g.nodes.get(S.sub) || null;
+    const lit = sel ? traceLit(g, sel.key) : null;
+    const gaps = S.traceGaps ? traceGaps(g) : [];
+    const gapKeys = new Set(gaps.flatMap((x) => x.keys));
+    TRACE = { edges: g.edges, lit };
+    const node = (n) => {
+      const proven = S.traceGaps && n.row && n.status !== "locked" && gapKeys.has(n.key);
+      const cls = ["tnode", lit && (lit.has(n.key) ? "lit" : "dim"), sel === n && "sel", (gapKeys.has(n.key) || n.unknown) && S.traceGaps && "gap", n.proof && "mono"].filter(Boolean).join(" ");
+      return `<button type="button" class="${cls}" data-key="${esc(n.key)}" data-href="${sel === n ? `#trace/${enc(flow)}` : `#trace/${enc(flow)}/${enc(n.key)}`}" aria-pressed="${sel === n}" title="${esc(n.kind)}: ${esc(n.code)}">
+        <span class="trow"><span class="mono">${esc(n.key.startsWith("recipe:") ? n.code.replace(/^[^/]+\//, "") : n.code)}</span>${proven ? chip(`${n.status} · proven`, "t-warn") : statusChip(n.status)}</span>
+        <span class="tt">${esc(n.title)}</span></button>`;
+    };
+    const locked = g.cols[1].filter((n) => n.status === "locked").length;
+    const heads = [["Rules & decisions", `${g.cols[0].length} cited`], ["Recipes", `${locked} of ${g.cols[1].length} locked`], ["Proof tests", `${g.cols[2].filter((n) => n.status === "proved").length} proved`], ["Cards", `${g.cols[3].length}`]];
+    return `<div class="headrow"><div><h1>Trace map</h1><p class="sub">Every line is a link written in the knowledge: a recipe cites its rules and decisions, a proof test locks the recipe, a card delivers it. Click anything to light up its whole chain.</p></div>
+        <div class="tctl"><span class="legend"><i class="on"></i>selected chain</span><span class="legend"><i></i>other links</span><span class="legend"><i class="keeps"></i>kept by a card</span>
+          <button type="button" class="sm" data-act="trace-gaps" aria-pressed="${!!S.traceGaps}">Show gaps</button>${sel ? `<a class="pill sm" href="#trace/${enc(flow)}">Clear selection</a>` : ""}</div></div>
+      ${flows.length > 1 ? `<nav class="filters" aria-label="Filter by flow">${["all", ...flows].map((f) => `<a class="pill" href="#trace/${enc(f)}${sel ? `/${enc(sel.key)}` : ""}" aria-pressed="${f === flow}">${f === "all" ? "All flows" : esc(f)} · ${D.recipes.filter((r) => f === "all" || r.flow === f).length}</a>`).join("")}</nav>` : ""}
+      ${gaps.length ? `<div class="tgaps">${gaps.map((x) => `<div class="tgap"><b>${esc(x.title)}</b><span>${x.body}</span></div>`).join("")}</div>` : ""}
+      ${g.cols[1].length ? `<div class="tlayout"><div class="tmap" id="tmap"><svg class="tlines" aria-hidden="true"></svg>
+        ${g.cols.map((ns, i) => `<div class="tcol"><div class="thead"><span>${esc(heads[i][0])}</span><span>${esc(heads[i][1])}</span></div>${ns.map(node).join("") || `<p class="empty" style="margin:4px 2px;font-size:13px">${esc(["No recipe here cites a rule or decision yet.", "", "No recipe here names a proof test yet.", "No card lists these recipes yet."][i])}</p>`}</div>`).join("")}</div>
+        <aside class="panel tside">${traceSide(g, sel, flow)}</aside></div>` : empty("No recipes yet, so there's nothing to trace. /extract-recipes or a card's intake writes them.")}`;
+  }
+  // Lines are drawn from where the boxes actually are, so the columns can wrap and resize freely.
+  // When the columns stack (narrow screens) there are no lines: the chain still lights up.
+  function drawTrace() {
+    const map = document.getElementById("tmap");
+    if (!map || !TRACE) return;
+    const svg = map.querySelector("svg.tlines"), box = map.getBoundingClientRect();
+    svg.setAttribute("width", map.scrollWidth); svg.setAttribute("height", map.scrollHeight);
+    const at = new Map([...map.querySelectorAll("[data-key]")].map((el) => [el.dataset.key, el.getBoundingClientRect()]));
+    const paths = TRACE.edges.map(([a, b, keeps]) => {
+      const ra = at.get(a), rb = at.get(b);
+      if (!ra || !rb || rb.left <= ra.right) return null;
+      const x1 = ra.right - box.left, y1 = ra.top + ra.height / 2 - box.top, x2 = rb.left - box.left, y2 = rb.top + rb.height / 2 - box.top, m = (x2 - x1) / 2;
+      const hot = TRACE.lit && TRACE.lit.has(a) && TRACE.lit.has(b);
+      return { hot, d: `<path class="${hot ? "on" : TRACE.lit ? "off" : ""}${keeps ? " keeps" : ""}" d="M${x1} ${y1} C${x1 + m} ${y1}, ${x2 - m} ${y2}, ${x2} ${y2}"></path>` };
+    }).filter(Boolean);
+    svg.innerHTML = [...paths.filter((p) => !p.hot), ...paths.filter((p) => p.hot)].map((p) => p.d).join("");
+  }
+  window.addEventListener("resize", () => { clearTimeout(drawTrace.t); drawTrace.t = setTimeout(drawTrace, 80); });
 
   // ---------- Decisions ----------
   function adrHistory(a) {
@@ -527,7 +676,7 @@
       </div>`;
   }
 
-  const VIEWS = { now: viewNow, board: viewBoard, card: viewCard, docs: viewDocs, rules: viewRules, decisions: viewDecisions, changes: viewChanges, debt: viewDebt, metrics: viewMetrics, settings: viewSettings };
+  const VIEWS = { now: viewNow, board: viewBoard, card: viewCard, docs: viewDocs, rules: viewRules, trace: viewTrace, decisions: viewDecisions, changes: viewChanges, debt: viewDebt, metrics: viewMetrics, settings: viewSettings };
 
   // ---------- render, routing, search ----------
   function applySearch() {
@@ -555,9 +704,10 @@
     });
   }
   function render(keepFocus) {
-    app.innerHTML = header() + `<main id="main"${S.tab === "board" ? ' class="wide"' : ""}>${VIEWS[S.tab]()}</main>`;
+    app.innerHTML = header() + `<main id="main"${S.tab === "board" || S.tab === "trace" ? ' class="wide"' : ""}>${VIEWS[S.tab]()}</main>`;
     document.querySelectorAll("#main .prose[data-sections]").forEach((el) => sectionize(el, el.dataset.sections));
     drawDiagrams();
+    if (S.tab === "trace") drawTrace();
     document.title = `${TABS.find((t) => t[0] === S.tab)[1]} · Workstation console · ${D.project}`;
     applySearch();
     document.body.classList.toggle("drawer-open", !!document.querySelector("#main .drawer"));
@@ -568,7 +718,7 @@
     const [tab, ...rest] = h.split("/");
     const was = { tab: S.tab, arg: S.arg, sub: S.sub };
     S.tab = VIEWS[tab] ? tab : "now";
-    const two = tab === "card" || tab === "board"; // #card/<id>/<section>, #board/<type>/<card in the drawer>
+    const two = tab === "card" || tab === "board" || tab === "trace"; // #card/<id>/<section>, #board/<type>/<card in the drawer>, #trace/<flow>/<node>
     S.arg = rest.length ? decodeURIComponent(two ? rest[0] : rest.join("/")) : "";
     S.sub = two && rest[1] ? decodeURIComponent(rest[1]) : "";
     // Our own trail of visited views, so "Back" returns to where you came from inside the console.
@@ -582,6 +732,10 @@
       window.scrollTo(0, y);
       if (S.sub) (document.querySelector(".drawer .x") || {}).focus?.();
       else if (was.sub) (document.querySelector(`[data-drawer="${CSS.escape(was.sub)}"]`) || {}).focus?.();
+    } else if (S.tab === "trace" && was.tab === "trace") {
+      window.scrollTo(0, y); // picking a node keeps your place on the map
+      // Narrow screens show the details above the map: bring them into view.
+      if (S.sub && matchMedia("(max-width:1180px)").matches) document.querySelector(".tside")?.scrollIntoView({ block: "start" });
     } else {
       window.scrollTo(0, 0);
       if (S.tab === "board" && S.sub) (document.querySelector(".drawer .x") || {}).focus?.();
@@ -671,6 +825,7 @@
       case "refresh": document.body.classList.remove("stale"); return refresh(true);
       case "reset-guard": return act("reset-guard");
       case "board-needs": S.board.needs = !S.board.needs; return render();
+      case "trace-gaps": { S.traceGaps = !S.traceGaps; const y = window.scrollY; render(); return window.scrollTo(0, y); }
       case "close-drawer": location.hash = `#board/${enc(S.arg || "all")}`; return;
       case "drawer-send": {
         const v = ((document.getElementById("drawer-msg") || {}).value || "").trim();
