@@ -309,7 +309,7 @@ const js = readFileSync(join(here, "console-diagrams.js"), "utf8") + "\n" + read
 const json = JSON.stringify(data).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 const html = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Workstation · ${esc(data.project)}</title>
+<title>Workstation console · ${esc(data.project)}</title>
 <style>${css}</style></head>
 <body>
 <div id="app"><noscript>The console needs JavaScript to show its tabs.</noscript></div>

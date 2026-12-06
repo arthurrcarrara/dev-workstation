@@ -69,7 +69,7 @@
       <div class="bar">
         <div class="brand">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="14" rx="2"></rect><path d="M8 21h8M12 18v3M7 9l3 2-3 2M12 13h5"></path></svg>
-          <b>Workstation</b><span aria-hidden="true" style="color:var(--muted2)">/</span><span class="proj">${esc(D.project)}</span>
+          <b>Workstation console</b><span aria-hidden="true" style="color:var(--muted2)">/</span><span class="proj">${esc(D.project)}</span>
         </div>
         <div class="meta">
           ${a ? `<a class="chip t-accent" href="#card/${esc(a.id)}" style="text-decoration:none">${esc(a.id)} · ${esc(a.status)}</a>` : chip(D.role === "session" ? "no active card" : D.role)}
@@ -514,7 +514,7 @@
     app.innerHTML = header() + `<main id="main"${S.tab === "board" ? ' class="wide"' : ""}>${VIEWS[S.tab]()}</main>`;
     document.querySelectorAll("#main .prose[data-sections]").forEach((el) => sectionize(el, el.dataset.sections));
     drawDiagrams();
-    document.title = `${TABS.find((t) => t[0] === S.tab)[1]} · Workstation · ${D.project}`;
+    document.title = `${TABS.find((t) => t[0] === S.tab)[1]} · Workstation console · ${D.project}`;
     applySearch();
     if (keepFocus) { const q = document.getElementById("q"); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
   }
