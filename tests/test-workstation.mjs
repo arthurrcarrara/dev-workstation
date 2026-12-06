@@ -267,6 +267,16 @@ check("console carries rules, metrics, settings and boundaries", Array.isArray(c
 check("console reports the installed workstation version", cd.version && typeof cd.version.commit === "string");
 check("console escapes content", !con.includes("<script>alert") && con.split("</script>").length === 3 && /alert\(1\)/.test(JSON.stringify(cd.openDecs)));
 
+{ // the console's own diagram drawer, as the page runs it
+  const sandbox = { window: {} };
+  vm.runInNewContext(readFileSync(join(WS, "harness", "workstation", "bin", "console-diagrams.js"), "utf8"), sandbox);
+  const draw = (src) => { try { return sandbox.window.WSDiagram.render(src); } catch (e) { return "ERROR " + e.message; } };
+  const semi = draw("flowchart TD\n  A[check key set; detect conflicts] --> B[match; count orphans]");
+  check("diagram labels may contain ; (it only separates statements outside labels)", semi.startsWith("<svg") && semi.includes("conflicts") && semi.includes("orphans"), semi.slice(0, 200));
+  check("diagram labels may contain &, and A --> B & C still fans out", draw("flowchart LR\n  A[x & y] --> B & C").includes("x &amp; y"));
+  check("; still separates statements on one line", draw("flowchart LR\n  A-->B; B-->C").startsWith("<svg"));
+}
+
 // ---------- interactive console: serve.mjs, the inbox hook and their guards ----------
 {
   const { spawn } = await import("node:child_process");

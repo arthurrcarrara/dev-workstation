@@ -358,9 +358,10 @@
       <div style="margin-top:12px">${locked ? `<div class="banner" style="padding:8px 10px;font-size:12px">Locked: every recipe that proves it passes its test.</div>` : rs.length ? `<div class="chip t-warn" style="white-space:normal;line-height:1.45;padding:8px 10px;border-radius:8px">Locks when ${rs.map((r) => esc(r.id)).join(", ")} pass their tests.</div>` : ""}</div>`;
   }
   // A generated diagram of a flow's steps, so the flow itself can be reviewed and approved.
+  // More than 4 steps run top to bottom: a long row would be shrunk past reading size.
   function flowDiagramSrc(f, rs) {
     const q = (t) => String(t).replace(/"/g, "'");
-    const lines = ["flowchart LR", ...rs.map((r, k) => `  s${k}["${q(`${r.step} · ${r.title}`)}${r.actor || r.surface ? `<br>${q([r.actor, r.surface].filter(Boolean).join(" · "))}` : ""}"]`), ...rs.slice(1).map((_, k) => `  s${k} --> s${k + 1}`)];
+    const lines = [rs.length > 4 ? "flowchart TD" : "flowchart LR", ...rs.map((r, k) => `  s${k}["${q(`${r.step} · ${r.title}`)}${r.actor || r.surface ? `<br>${q([r.actor, r.surface].filter(Boolean).join(" · "))}` : ""}"]`), ...rs.slice(1).map((_, k) => `  s${k} --> s${k + 1}`)];
     return `<pre class="diagram-src" data-lang="mermaid" data-review-id="flow:${esc(f)}" data-review-label="the ${esc(f)} flow diagram"><code>${esc(lines.join("\n"))}</code></pre>`;
   }
   function viewRules() {

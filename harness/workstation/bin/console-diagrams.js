@@ -147,7 +147,18 @@
       return nid;
     };
     const EDGE = /\s*(<?-->|<?---|<?-\.->|<?-\.-|<?==>|<?===|--\s*[^-]+?\s*-->|==\s*[^=]+?\s*==>|-\.\s*[^.]+?\s*\.->)\s*(?:\|([^|]*)\|)?\s*/;
-    const stmts = src.split("\n").slice(1).flatMap((l) => l.replace(/%%.*$/, "").split(";")).map((s) => s.trim()).filter(Boolean);
+    // Split on `sep` only outside [labels], (shapes), {decisions} and "quotes": a label may hold ; or &.
+    const splitTop = (str, sep) => {
+      const out = []; let depth = 0, q = false, cur = "";
+      for (const ch of str) {
+        if (ch === '"') q = !q;
+        else if (!q && "[({".includes(ch)) depth++;
+        else if (!q && "])}".includes(ch)) depth = Math.max(0, depth - 1);
+        if (ch === sep && !q && depth === 0) { out.push(cur); cur = ""; } else cur += ch;
+      }
+      return [...out, cur];
+    };
+    const stmts = src.split("\n").slice(1).flatMap((l) => splitTop(l.replace(/%%.*$/, ""), ";")).map((s) => s.trim()).filter(Boolean);
     for (const s of stmts) {
       if (/^(subgraph|end|classDef|class|style|linkStyle|click|direction)\b/.test(s)) continue;
       // split "A --> B --> C" while keeping bracketed labels intact
@@ -166,7 +177,7 @@
         rest = rest.slice(found.at + found.m[0].length);
       }
       const ids = [];
-      for (const p of pieces) if (p.node !== undefined) ids.push(p.node.split("&").map(node));
+      for (const p of pieces) if (p.node !== undefined) ids.push(splitTop(p.node, "&").map(node));
       let e = 0;
       for (const p of pieces) if (p.edge) {
         const inline = p.edge.match(/^(?:--|==|-\.)\s*(.+?)\s*(?:-->|==>|\.->)$/);
