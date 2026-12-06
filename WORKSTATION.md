@@ -206,19 +206,19 @@ The shell guard applies the same rules to commands that write files: redirects (
 
 ## Loop guard
 
-It trips on **real loops, not steady work**:
+It trips on **real loops, not steady work**. Everything is counted since the last commit on any local branch (project, worktrees or knowledge repo), so a long card that keeps committing never trips it.
 
-| Trips when the session… | Default |
+| Trips when the agent… | Default |
 |---|---|
 | runs the same command again with no file changed in between | more than 5 times |
 | makes the exact same edit to a file again | more than 2 times |
 | undoes and redoes the same change (or flips a file between two versions) | more than 2 times |
 | edits one **code** file an unusual number of times | more than 40 edits |
-| uses its total tool-call budget | 400 calls |
+| makes many tool calls without a commit | 400 calls |
 
 Edits to workstation documents (`.workstation/cards/`, `flows/`, `knowledge/`) never count toward the per-file budget: recording ten answers into `spec.md` one by one is normal work. Running tests after every change is normal too, because a file change resets the command count.
 
-When it trips, the agent records what it tried in a DEC and asks you. After you've looked: `node .workstation/bin/reset-guard.mjs`. The limits are in `policy.json` → `loopGuard`.
+When it trips, it stays tripped until a commit or your reset, but still lets the agent write the DEC it asks for (`escapePaths`); blocked calls aren't counted. The agent records what it tried in that DEC and asks you. After you've looked: `node .workstation/bin/reset-guard.mjs`. The limits are in `policy.json` → `loopGuard`.
 
 ## Metrics for validating the process
 
