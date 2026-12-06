@@ -416,6 +416,30 @@ check("running tests after every change is not a loop", codes.every((c) => c ===
 codes = Array.from({ length: 41 }, (_, i) => loop("thrash", "Edit", { file_path: join(WT, "src", "d.js"), old_string: `p${i}`, new_string: `q${i}` }));
 check("more than 40 edits to one code file trips the guard", codes.slice(0, 40).every((c) => c === 0) && codes[40] === 2, codes.at(-1));
 
+// The budget counts tool calls since the last commit, not per session.
+{
+  const pol = readFileSync(W("policy.json"), "utf8");
+  const withGuard = (lg) => { const j = JSON.parse(pol); const { toolCallsMax, toolCallsSinceProgressMax, ...rest } = j.loopGuard; j.loopGuard = { ...rest, ...lg }; writeFileSync(W("policy.json"), JSON.stringify(j)); };
+  const run = (session, tool, toolInput) => spawnSync("node", [W("hooks", "loop-guard.mjs")], { input: JSON.stringify({ session_id: session, cwd: P, tool_name: tool, tool_input: toolInput }), env: { ...process.env, CLAUDE_PROJECT_DIR: P } });
+  const calls = (session) => JSON.parse(readFileSync(W("state", `loop-${session}.json`), "utf8")).calls;
+  withGuard({ toolCallsSinceProgressMax: 5 });
+  const r = Array.from({ length: 6 }, (_, i) => run("budget", "Bash", { command: `echo ${i}` }));
+  check("tool calls without a commit trip the budget", r.slice(0, 5).every((x) => x.status === 0) && r[5].status === 2 && /without a commit/.test(r[5].stderr), r.map((x) => x.status).join(",") + " " + r[5].stderr);
+  const dec = run("budget", "Write", { file_path: W("knowledge", "decisions", "open", "DEC-010.md"), content: "# stuck" }).status;
+  const rest = [run("budget", "Bash", { command: "ls" }), run("budget", "Edit", { file_path: join(WT, "src", "e.js"), old_string: "a", new_string: "b" })].map((x) => x.status);
+  check("a tripped guard still allows the DEC write and blocks the rest", dec === 0 && rest.every((c) => c === 2), `${dec} ${rest}`);
+  check("blocked and escaped calls aren't counted", calls("budget") === 6, calls("budget"));
+  git(["branch", "progress-mark"]);
+  const after = Array.from({ length: 5 }, (_, i) => run("budget", "Bash", { command: `echo again ${i}` }).status);
+  check("a commit on any local branch resets the counters", after.every((c) => c === 0), after.join(","));
+  git(["branch", "-D", "progress-mark"]);
+  withGuard({ toolCallsMax: 3 });
+  const old = Array.from({ length: 4 }, (_, i) => run("old-key", "Bash", { command: `echo ${i}` }).status);
+  check("an older policy's toolCallsMax is still the budget", old.join(",") === "0,0,0,2", old.join(","));
+  writeFileSync(W("policy.json"), pol);
+  rmSync(W("knowledge", "decisions", "open", "DEC-010.md"), { force: true });
+}
+
 // A decision file named with a slug still blocks done while open.
 const spec1 = readFileSync(specPath, "utf8");
 writeFileSync(specPath, spec1.replace(/^decisions: .*$/m, "decisions: [DEC-009]"));

@@ -102,7 +102,7 @@ for (const [id, refs] of elsewhere) {
 }
 const sourceLabel = (id, src, branch) =>
   branch && src.ref === branch ? "its knowledge branch" : src.ref === "main" || inStable.has(id) ? "stable knowledge" : `knowledge branch ${src.ref}`;
-const LOOP_GAP = 10 * 60e3; // trips closer than this belong to one stop (the guard logs every blocked call)
+const LOOP_GAP = 10 * 60e3; // trips closer than this belong to one stop (older guards logged every blocked call)
 const loopStops = (log) => {
   const stops = [];
   for (const e of log.filter((x) => x.event === "loop-trip")) {
@@ -283,7 +283,7 @@ const settings = {
   profile: profile.name, cardTypes: Object.keys(profile.cardTypes), sensors, proof,
   tools: active?.checkout ? toolEnv(root, active.checkout).dirs.map((d) => d.slice(active.checkout.length + 1)) : [],
   git: policy.git || {}, knowledge: knowledgeSettings(policy),
-  loopGuard: { sameCommandMax: 5, sameEditMax: 2, revertMax: 2, fileEditBudget: 40, toolCallsMax: 400, ...(policy.loopGuard || {}) },
+  loopGuard: { sameCommandMax: 5, sameEditMax: 2, revertMax: 2, fileEditBudget: 40, ...(policy.loopGuard || {}), toolCallsSinceProgressMax: policy.loopGuard?.toolCallsSinceProgressMax ?? policy.loopGuard?.toolCallsMax ?? 400 },
   outside: { claudeMemory: true, allow: [], ...(policy.outside || {}) },
   rulesCount: policy.rules.length, indexHtml: md(read(w.index)),
 };

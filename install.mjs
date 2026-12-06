@@ -167,7 +167,9 @@ if (knowledge === "created") {
 // 6. Policy older than the harness? Tell the human which settings are new (never edited for them).
 const seedPolicy = JSON.parse(readFileSync(join(H, "workstation", "seed", "policy.json"), "utf8"));
 const projPolicy = JSON.parse(readFileSync(join(W, "policy.json"), "utf8"));
-const newKeys = Object.keys(seedPolicy.loopGuard).filter((k) => !k.startsWith("$") && !(k in (projPolicy.loopGuard || {})));
+const own = projPolicy.loopGuard || {};
+// toolCallsMax is still read as toolCallsSinceProgressMax, so it isn't a missing setting.
+const newKeys = Object.keys(seedPolicy.loopGuard).filter((k) => !k.startsWith("$") && !(k in own) && !(k === "toolCallsSinceProgressMax" && "toolCallsMax" in own));
 const rulesDiffer = JSON.stringify(seedPolicy.rules) !== JSON.stringify(projPolicy.rules);
 if (!projPolicy.knowledge) newKeys.push("knowledge (autoCommit, autoMerge)");
 if (!projPolicy.outside) newKeys.push("outside (claudeMemory, allow)");
