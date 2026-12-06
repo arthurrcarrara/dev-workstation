@@ -10,6 +10,7 @@
 import { readFileSync, writeFileSync, writeSync, existsSync, readdirSync, mkdirSync } from "node:fs";
 import { join, dirname, basename } from "node:path";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import {
   rootOrExit, ws, loadPolicy, loadProject, currentRole, parseFrontMatter, parseClaims, git,
@@ -288,6 +289,8 @@ const settings = {
 };
 
 const data = {
+  // The page's own code: an open tab whose code differs reloads itself after an install.
+  uiHash: createHash("sha1").update(["console-ui.css", "console-diagrams.js", "console-ui.js"].map((f) => read(join(here, f)) || "").join("\0")).digest("hex").slice(0, 12),
   project: basename(root), root, generatedAt: new Date().toISOString(), role, activeId, kBranch, version,
   stages: STAGES.slice(0, 6), steps, health, recent,
   cards: cards.map(({ prText, ...c }) => c), recipes, rules, adrs, openDecs, debt, docs, changes, metrics, settings, housekeeping,

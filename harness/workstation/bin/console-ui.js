@@ -550,8 +550,12 @@
     try {
       const r = await fetch("/data", { cache: "no-store" });
       if (!r.ok) return;
-      D = await r.json();
+      const next = await r.json();
+      // A new install changed the page's code: data alone would be drawn by the old code.
+      const reload = next.uiHash && D.uiHash && next.uiHash !== D.uiHash;
+      if (!reload) D = next;
       if (!force && busy()) { document.body.classList.add("stale"); return; }
+      if (reload) { location.reload(); return; }
       document.body.classList.remove("stale");
       const y = window.scrollY; render(); window.scrollTo(0, y);
     } catch {}

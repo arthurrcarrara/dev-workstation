@@ -265,6 +265,13 @@ check("console embeds its font so it looks the same offline on any machine", /@f
 check("console lists recipes with status, actor and surface", (cd.recipes || []).some((x) => x.id === "invoice-api/01-create" && x.surface === "api" && x.actor === "client" && !!x.status) && (cd.recipes || []).some((x) => x.status === "locked"));
 check("console carries rules, metrics, settings and boundaries", Array.isArray(cd.rules) && (cd.metrics || []).some((m) => m.id === "CARD-1") && cd.settings && /Workstation index and write boundaries/.test(cd.settings.indexHtml));
 check("console reports the installed workstation version", cd.version && typeof cd.version.commit === "string");
+{ // an open tab reloads itself when an install changes the page's code
+  const uiFile = W("bin", "console-ui.css"), before = readFileSync(uiFile, "utf8");
+  writeFileSync(uiFile, before + "\n/* new install */\n");
+  const after = JSON.parse(bin("gen-console", ["--json"]).stdout || "{}").uiHash;
+  writeFileSync(uiFile, before);
+  check("console data carries a hash of the page's code, which changes when the code does", /^[0-9a-f]{12}$/.test(cd.uiHash || "") && after && after !== cd.uiHash && JSON.parse(bin("gen-console", ["--json"]).stdout).uiHash === cd.uiHash, `${cd.uiHash} ${after}`);
+}
 check("console escapes content", !con.includes("<script>alert") && con.split("</script>").length === 3 && /alert\(1\)/.test(JSON.stringify(cd.openDecs)));
 
 { // the console's own diagram drawer, as the page runs it
