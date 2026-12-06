@@ -224,9 +224,9 @@
     const done = c.tasks.filter((t) => t[4] === "done").length, total = c.tasks.length;
     const pct = total ? Math.round((100 * done) / total) : 0;
     const sig = tileSignals(c);
-    return `<article class="kcard${c.id === D.activeId ? " active" : ""}" data-q>
+    return `<article class="kcard${c.id === D.activeId ? " active" : ""}" data-q data-href="${esc(drawerHref(c.id))}">
       <div class="row"><span class="mono" style="color:var(--fg)">${esc(c.id)}</span>${typeChip(c.type)}</div>
-      <a class="ttl" href="#card/${esc(c.id)}">${esc(c.title)}</a>${tileNote(c)}
+      <a class="ttl" href="${esc(drawerHref(c.id))}" data-drawer="${esc(c.id)}">${esc(c.title)}</a>${tileNote(c)}
       ${total ? `<div class="prog"><div class="row"><span>${done}/${total} tasks</span><span>${c.hours !== null ? `${c.hours} h` : ""}</span></div><div class="pbar" aria-hidden="true"><span style="width:${pct}%" class="${done === total ? "full" : ""}"></span></div></div>` : ""}
       ${sig.length ? `<ul class="plain sig">${sig.map(([t, tone]) => `<li class="${tone}">${esc(t)}</li>`).join("")}</ul>` : ""}
       ${tileActions(c)}
@@ -245,6 +245,49 @@
       <div class="panel stat"><span class="label">First review clean</span><b>${reviewed.length ? `${clean} of ${reviewed.length}` : "—"}</b><span>${reviewed.reduce((n, c) => n + c.mustFix, 0)} must-fix across all reviews</span></div>
       <div class="panel stat"><span class="label">Loop guard</span><b>${stops.length ? `${stops.length} stop${stops.length > 1 ? "s" : ""}` : "No stops"}</b><span>${stops.length ? stops.map((x) => `${esc(x.card)}: ${x.calls} blocked call${x.calls > 1 ? "s" : ""}`).join(" · ") : "Nothing has looped"}</span></div>
     </div>`;
+  }
+  // ---------- card drawer: a card's state, signals and actions without leaving the board ----------
+  // Its address is #board/<type>/<card>, so Back closes it and a link opens it.
+  const drawerHref = (id) => `#board/${enc(S.arg || "all")}/${enc(id)}`;
+  const logText = (e) => [e.event, e.name, e.reason, e.detail, e.task && `task ${e.task}`, e.mustFix !== undefined && `${e.mustFix} must-fix`, e.type, e.branch].filter(Boolean).join(" · ");
+  const openDecsOf = (c) => D.openDecs.filter((o) => !o.stale && (c.decisions.includes(o.id) || (o.blocks || []).includes(c.id)));
+  function drawer(c) {
+    const i = stageIdx(c.status), done = c.tasks.filter((t) => t[4] === "done").length;
+    const decs = openDecsOf(c);
+    const resolved = c.decisions.filter((x) => !decs.some((o) => o.id === x));
+    const linked = decs.length + resolved.length;
+    const today = new Date().toISOString().slice(0, 10);
+    const recent = [...c.log].reverse().slice(0, 6);
+    const facts = [
+      ["Tasks", c.tasks.length ? `${done} of ${c.tasks.length} done` : "not planned yet"],
+      ["Review", c.reviewRounds ? `${c.reviewRounds} round${c.reviewRounds > 1 ? "s" : ""} · ${c.mustFix} must-fix${c.firstReviewClean ? " · first review clean" : ""}` : "not reviewed yet"],
+      ["Recipes", `${c.recipes.length} delivered · ${c.keeps.length} kept`],
+      ["Decisions", linked ? `${decs.length ? `${decs.map((o) => o.id).join(", ")} open` : ""}${decs.length && resolved.length ? " · " : ""}${resolved.length ? `${resolved.join(", ")} resolved` : ""}` : "none"],
+      c.hours !== null && c.hours !== undefined ? ["Time", `${c.hours} h`] : null,
+      c.debtCreated ? ["Debt created", String(c.debtCreated)] : null,
+      c.loopStops.length ? ["Loop guard", `${c.loopStops.length} stop${c.loopStops.length > 1 ? "s" : ""} · ${c.loopStops.reduce((n, x) => n + x.calls, 0)} blocked calls`] : null,
+      c.status === "aborted" && c.abortReason ? ["Aborted", c.abortReason.replace(/-/g, " ")] : null,
+      c.checkout ? ["Checkout", c.checkout === D.root ? "the project folder" : c.checkout.replace(D.root + "/", "")] : null,
+      ["Read from", c.source.label],
+    ].filter(Boolean);
+    return `<div class="scrim" data-act="close-drawer" aria-hidden="true"></div>
+      <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+        <div class="dhead"><div style="min-width:0">
+            <div class="tags"><span class="mono">${esc(c.id)}</span>${typeChip(c.type)}${statusChip(c.status)}</div>
+            <h2 id="drawer-title">${esc(c.title)}</h2>
+            ${c.branch ? `<span class="mono sub2">${esc(c.branch)}</span>` : ""}</div>
+          <button type="button" class="x" data-act="close-drawer" aria-label="Close ${esc(c.id)}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
+        <div><div class="bars" style="margin-top:0">${D.stages.map((_, k) => `<span class="${c.status === "done" || k < i ? "done" : k === i && c.status !== "aborted" ? "now" : ""}"></span>`).join("")}</div>
+          <div class="dstage"><span>intake</span><b>${esc(c.status)}</b><span>close</span></div></div>
+        ${tileNote(c)}${tileActions(c)}
+        ${decs.map((o) => `<section class="ddec"><div class="tags"><a class="mono" href="#decisions/${enc(o.id)}">${esc(o.id)}</a>${chip("open", "t-warn")}</div><h3>${esc(o.title)}</h3>${o.question ? `<p>${esc(o.question)}</p>` : ""}${decisionInput(o)}<div class="actions"><button type="button" class="primary sm" data-answer="${esc(o.id)}">${LIVE ? "Send answer" : "Copy answer"}</button></div></section>`).join("")}
+        <dl class="kv">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
+        <section><h3 class="label">Recent activity</h3>${recent.length ? `<ol class="plain recent">${recent.map((e) => { const d = (e.at || "").slice(0, 10); return `<li><span class="when">${esc(d === today ? (e.at || "").slice(11, 16) : `${d.slice(5)} ${(e.at || "").slice(11, 16)}`)}</span><span>${esc(logText(e))}</span></li>`; }).join("")}</ol>` : `<p class="empty">No events yet.</p>`}
+          ${c.log.length > recent.length ? `<a href="#card/${esc(c.id)}/log">All ${c.log.length} events</a>` : ""}</section>
+        <div class="dfoot">
+          <label class="field">Message the session about ${esc(c.id)}<textarea id="drawer-msg" placeholder="e.g. Hold the review until DEC-008 is settled"></textarea></label>
+          <div class="actions"><button type="button" class="primary sm" data-act="drawer-send" data-card="${esc(c.id)}">${LIVE ? "Send to the session" : "Copy message"}</button><a class="pill sm" href="#card/${esc(c.id)}">Open full card →</a></div></div>
+      </aside>`;
   }
   function viewBoard() {
     const type = S.arg || "all", B = S.board;
@@ -266,10 +309,11 @@
       }).join("")}</div></div>
       ${aborted.length ? `<section class="aborted"><h2 class="label">Aborted · ${aborted.length}</h2>${aborted.map((c) => {
         const open = c.decisions.filter((x) => D.openDecs.some((o) => o.id === x && !o.stale));
-        return `<a class="abrow" href="#card/${esc(c.id)}" data-q><span class="mono">${esc(c.id)}</span>${typeChip(c.type)}<b>${esc(c.title)}</b>${c.abortReason ? `<span class="why">Reason: ${esc(c.abortReason.replace(/-/g, " "))}</span>` : ""}${open.map((x) => chip(`${x} still open`, "t-warn")).join("")}${c.branch ? `<span class="mono">${esc(c.branch)}</span>` : ""}</a>`;
+        return `<a class="abrow" href="${esc(drawerHref(c.id))}" data-drawer="${esc(c.id)}" data-q><span class="mono">${esc(c.id)}</span>${typeChip(c.type)}<b>${esc(c.title)}</b>${c.abortReason ? `<span class="why">Reason: ${esc(c.abortReason.replace(/-/g, " "))}</span>` : ""}${open.map((x) => chip(`${x} still open`, "t-warn")).join("")}${c.branch ? `<span class="mono">${esc(c.branch)}</span>` : ""}</a>`;
       }).join("")}</section>` : ""}
       ${(D.housekeeping || []).length ? `<section class="panel"><h2>Housekeeping</h2><ul class="plain hk">${D.housekeeping.map((h) => `<li><span>${esc(h.text)}</span>${LIVE ? `<button type="button" class="sm" data-send="${esc(h.message)}">Ask the session to fix it</button>` : copyBtn(h.message, "Copy message")}</li>`).join("")}</ul></section>` : ""}
-      <p class="empty" style="margin:0">Start the next card in the session: <code>/work-card new "&lt;what to build&gt;"</code> after creating its branch.</p>`;
+      <p class="empty" style="margin:0">Start the next card in the session: <code>/work-card new "&lt;what to build&gt;"</code> after creating its branch.</p>
+      ${card(S.sub) ? drawer(card(S.sub)) : ""}`;
   }
 
   // ---------- Card ----------
@@ -307,7 +351,7 @@
       const days = {};
       for (const e of [...c.log].reverse()) (days[(e.at || "").slice(0, 10)] ||= []).push(e);
       const keys = Object.keys(days);
-      body = keys.length ? `<section class="panel">${foldBar()}${keys.map((d, k) => fold(`${base}/log/${d}`, `<b>${esc(d)}</b> <span class="empty" style="font-size:13px">· ${days[d].length} event${days[d].length === 1 ? "" : "s"}</span>`, `<ol class="plain recent">${days[d].map((e) => `<li data-q><span class="when">${esc((e.at || "").slice(11, 16))}</span><span>${esc([e.event, e.name, e.reason, e.detail, e.task && `task ${e.task}`, e.mustFix !== undefined && `${e.mustFix} must-fix`, e.type, e.branch].filter(Boolean).join(" · "))}</span></li>`).join("")}</ol>`, k === 0)).join("")}</section>` : empty("No events yet.");
+      body = keys.length ? `<section class="panel">${foldBar()}${keys.map((d, k) => fold(`${base}/log/${d}`, `<b>${esc(d)}</b> <span class="empty" style="font-size:13px">· ${days[d].length} event${days[d].length === 1 ? "" : "s"}</span>`, `<ol class="plain recent">${days[d].map((e) => `<li data-q><span class="when">${esc((e.at || "").slice(11, 16))}</span><span>${esc(logText(e))}</span></li>`).join("")}</ol>`, k === 0)).join("")}</section>` : empty("No events yet.");
     } else if (sub === "pr") body = c.docs.pr ? `<section class="panel">${prose(c.docs.pr, `${base}/pr`)}</section>` : empty("The PR description is written when the card closes. You push the branch and paste it.");
     const subLabel = subs.find(([id]) => id === sub)[1].replace(/ · \d+$/, "");
     return crumbs([["Board", "#board"], [`${c.id} · ${c.title}`, base], [subLabel]]) + `<div class="headrow"><div style="min-width:0">
@@ -516,20 +560,32 @@
     drawDiagrams();
     document.title = `${TABS.find((t) => t[0] === S.tab)[1]} · Workstation console · ${D.project}`;
     applySearch();
+    document.body.classList.toggle("drawer-open", !!document.querySelector("#main .drawer"));
     if (keepFocus) { const q = document.getElementById("q"); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
   }
   function route() {
     const h = location.hash.slice(1);
     const [tab, ...rest] = h.split("/");
+    const was = { tab: S.tab, arg: S.arg, sub: S.sub };
     S.tab = VIEWS[tab] ? tab : "now";
-    S.arg = rest.length ? decodeURIComponent(tab === "card" ? rest[0] : rest.join("/")) : "";
-    S.sub = tab === "card" && rest[1] ? decodeURIComponent(rest[1]) : "";
+    const two = tab === "card" || tab === "board"; // #card/<id>/<section>, #board/<type>/<card in the drawer>
+    S.arg = rest.length ? decodeURIComponent(two ? rest[0] : rest.join("/")) : "";
+    S.sub = two && rest[1] ? decodeURIComponent(rest[1]) : "";
     // Our own trail of visited views, so "Back" returns to where you came from inside the console.
     const here = `#${h}`;
     if (S.trail.length > 1 && S.trail[S.trail.length - 2] === here) S.trail.pop();
     else if (S.trail[S.trail.length - 1] !== here) S.trail.push(here);
+    const y = window.scrollY;
     render();
-    window.scrollTo(0, 0);
+    // Opening or closing the drawer keeps your place on the board, and focus goes where you'd expect.
+    if (S.tab === "board" && was.tab === "board" && (S.arg || "all") === (was.arg || "all")) {
+      window.scrollTo(0, y);
+      if (S.sub) (document.querySelector(".drawer .x") || {}).focus?.();
+      else if (was.sub) (document.querySelector(`[data-drawer="${CSS.escape(was.sub)}"]`) || {}).focus?.();
+    } else {
+      window.scrollTo(0, 0);
+      if (S.tab === "board" && S.sub) (document.querySelector(".drawer .x") || {}).focus?.();
+    }
   }
 
   const toast = (t, bad = false) => { const el = document.getElementById("toast"); el.textContent = t; el.classList.toggle("bad", bad); el.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("show"), bad ? 7000 : 2200); };
@@ -576,7 +632,7 @@
     const t = e.target.closest("[data-opt],[data-copy],[data-answer],[data-changeplan],[data-act],[data-href],[data-approve-plan],[data-send],[data-merge],[data-withdraw],[data-debt-status],[data-review],[data-review-open],[data-review-send],[data-review-cancel]");
     if (!t) return;
     const d = t.dataset;
-    if (d.href) { location.hash = d.href; return; }
+    if (d.href) { if (e.target.closest("a[href]") || window.getSelection().toString()) return; location.hash = d.href; return; }
     if (d.copy !== undefined) return copy(d.copy);
     if (d.answer) {
       const v = (document.querySelector(`textarea[data-dec="${CSS.escape(d.answer)}"]`) || {}).value || "";
@@ -615,6 +671,13 @@
       case "refresh": document.body.classList.remove("stale"); return refresh(true);
       case "reset-guard": return act("reset-guard");
       case "board-needs": S.board.needs = !S.board.needs; return render();
+      case "close-drawer": location.hash = `#board/${enc(S.arg || "all")}`; return;
+      case "drawer-send": {
+        const v = ((document.getElementById("drawer-msg") || {}).value || "").trim();
+        if (!v) return toast("Write a message first.");
+        const text = `About ${d.card}: ${v}`;
+        return LIVE ? act("message", { text }) : copy(text);
+      }
       case "send-message": { const v = (document.getElementById("msg-session") || {}).value || ""; if (!v.trim()) return toast("Write a message first."); return act("message", { text: v.trim() }); }
       case "back": return S.trail.length > 1 ? history.back() : (location.hash = d.parent);
       case "expand": case "collapse":
@@ -632,6 +695,14 @@
   document.addEventListener("keydown", (e) => {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
     if (e.key === "/" && !typing) { e.preventDefault(); document.getElementById("q").focus(); }
+    const dr = document.querySelector("#main .drawer");
+    if (dr && e.key === "Escape") { e.preventDefault(); location.hash = `#board/${enc(S.arg || "all")}`; return; }
+    if (dr && e.key === "Tab") {
+      const f = [...dr.querySelectorAll("a[href],button,textarea,select,input")].filter((x) => !x.disabled && x.offsetParent !== null);
+      if (f.length && !dr.contains(document.activeElement)) { e.preventDefault(); f[0].focus(); }
+      else if (f.length && e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
+      else if (f.length && !e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+    }
     if (e.key === "Escape" && !typing && S.trail.length > 1) history.back();
     if (e.key === "Enter" && e.target.matches("tr[data-href]")) location.hash = e.target.dataset.href;
   });
